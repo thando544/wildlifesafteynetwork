@@ -22,7 +22,7 @@ apps/
 `-- mobile/     Mobile application
 ```
 
-The frontend and mobile applications have not yet been created.
+Frontend work is separate from the backend foundation; mobile development is planned.
 
 ## Technology
 
@@ -37,7 +37,7 @@ The frontend and mobile applications have not yet been created.
 
 ### Prerequisites
 
-- Node.js 20 or newer
+- Node.js 24
 - npm
 
 ### Backend Setup
@@ -46,8 +46,9 @@ From the repository root:
 
 ```bash
 cd apps/backend
-npm install
-node server.js
+npm ci
+npm run build
+npm start
 ```
 
 The backend currently starts on port `3001`.
@@ -56,15 +57,15 @@ The backend currently starts on port `3001`.
 http://localhost:3001
 ```
 
-For development, Nodemon is also installed:
+For TypeScript development with automatic reload:
 
 ```bash
-npx nodemon server.js
+npm run dev
 ```
 
 ## API Status
 
-The backend currently provides only a running Express server. Reporting, authentication, location data, alert, and map endpoints will be documented as they are implemented.
+The TypeScript backend provides liveness and database readiness endpoints, versioned API routing, and a WebSocket foundation that requires a future authentication adapter. Authentication, reporting, user management, alerts and map endpoints are not yet implemented.
 
 ## Development Status
 
@@ -72,8 +73,10 @@ Completed:
 
 - Backend project initialization
 - Express server setup
-- ES module configuration
-- CORS dependency setup
+- Strict TypeScript ES module configuration
+- PostgreSQL pool and transaction infrastructure
+- Validated WebSocket contracts and lifecycle
+- Automated foundation tests
 
 Planned:
 
@@ -85,7 +88,7 @@ Planned:
 - User authentication
 - Web frontend
 - Mobile application
-- Database integration
+- Migration baseline and PostGIS provisioning
 - Input validation and moderation
 - Tests and API documentation
 
@@ -102,3 +105,7 @@ Planned:
    ```
 
 4. Open a pull request with a summary of the changes.
+
+## Backend foundation
+
+See [backend architecture](docs/backend/architecture.md) for the TypeScript runtime, database setup, API boundaries, WebSocket authentication policy, verification commands and migration limitations. Existing JavaScript drafts are preserved but are not the production entry point.

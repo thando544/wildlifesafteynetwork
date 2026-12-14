@@ -1,738 +1,477 @@
-# Wildlife Safety Network — schema catalog
+# WSN proposed schema catalog — Milestone 002.1
 
-Status: design for review. These relations are not created yet. Names below are the contract for the first migration.
+Status: **Proposed**, not DDL or a migration. See [verified reconciliation](reconciliation-report.md), [ADRs](decisions/README.md) and [archived full baseline](baseline-002/schema.md). Only legacy identity.users is verified live. This catalog replaces conflicting *proposed* shapes while preserving the old text in the archive. Every new entity is phase-scoped; no table is created merely because it appears here.
 
-Conventions:
+## Conventions and invariants
 
-- Entity primary keys are `uuid` `DEFAULT gen_random_uuid()` unless this catalog says otherwise.
-- Lookup primary keys are `text` codes.
-- `created_at` and `updated_at` are `timestamptz NOT NULL DEFAULT now()`. `updated_at` is maintained by trigger `ref.touch_updated_at()`.
-- Timestamps are UTC.
-- Foreign keys are `ON DELETE RESTRICT` and `ON UPDATE NO ACTION` unless a column says otherwise.
-- Application roles have no direct table DML. Section "Access surface" lists the exceptions and the functions.
+`id` means uuid NOT NULL PK DEFAULT gen_random_uuid(). `C` means created_at timestamptz NOT NULL DEFAULT now(); `U` means updated_at with that default and a shared update trigger. Other listed fields are NOT NULL unless suffixed `?`; defaults are only those explicitly given. A PK/FK is NOT NULL. Multi-column PK/UNIQUE and partial unique indexes have their stated scopes. FKs reference the named PK unless a column is specified; default deletion is RESTRICT and updates NO ACTION, with CASCADE exceptions stated per table. Index every operational FK lookup as described; additional indexes require query evidence. No user removal bypasses retention/legal hold through cascades.
 
-Extensions: `postgis` (installed in `public`), `citext`.
+Tokens use SHA-256 bytea digests with octet_length=32, never plaintext; password verifiers use Argon2id. All exact position evidence lives in sensitive; proposed original media evidence explicitly expands the old single-table constraint. Public-area coordinates are independently approved coarse geometry, not exact device positions. State checks require both row constraints and operation-level concurrency control where cross-table proof is needed. A CHECK cannot enforce arbitrary cross-table relationships; those assertions require FK combinations or a reviewed trigger/function.
 
-## Schemas
+Published policy/content versions are immutable. A draft's mandatory children (zone bundle, guide steps, profile creation) are transaction/publication invariants; a child FK alone does not force existence. ERD optionalities represent what constraints allow, not lifecycle aspirations. Phase 2 rows referencing Phase 3 entities receive those optional columns/FKs only in Phase 3, or the entire dependent table is deferred: no migration may reference a nonexistent phase dependency.
 
-`ref`, `identity`, `reporting`, `sensitive`, `alerting`, `audit`, `api`.
+## Entity catalog
 
-`sensitive` contains only `report_locations`.
+### ref.risk_levels
 
----
+Phase 1. **Fields:** code:text PK; rank:smallint UNIQUE; label:text; public_summary:text; is_active:boolean=true.
 
-## ref.risk_levels
+**Integrity and indexes:** code lowercase; rank>=0; label 1–40. Codes unknown/low/moderate/high/critical; danger_code DTO uses these codes.
 
-Ordered risk scale and the short public sentence for that level.
+**Access and retention:** Public approved projection; preserve referenced inactive codes.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `code` | `text` | no | | PK. `unknown`, `low`, `moderate`, `high`, `critical` |
-| `rank` | `smallint` | no | | Unique. Higher is more severe. `unknown` is 0. |
-| `label` | `text` | no | | Display name |
-| `public_summary` | `text` | no | | One or two sentences safe to show on an alert |
-| `is_active` | `boolean` | no | `true` | |
+### ref.zone_types
 
-Checks: `code = lower(code)`, `rank >= 0`, `char_length(label) BETWEEN 1 AND 40`.
+Phase 1. **Fields:** code:text PK; label:text; classification:text; admission_policy:text; publication_policy:text.
 
----
+**Integrity and indexes:** classification human/protected/corridor; admission_policy allow/deny/none; publication_policy allow/suppress. Protected must deny/suppress. Corridor alone has admission none.
 
-## ref.zone_types
+**Access and retention:** Staff policy operations; only approved public labels exposed. Preserve versions.
 
-Publication policy for a class of polygon.
+### ref.species
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `code` | `text` | no | | PK. `PROTECTED_PARK`, `BUFFER_ZONE`, `HUMAN_CORRIDOR` |
-| `label` | `text` | no | | |
-| `alert_policy` | `text` | no | | `suppress` or `generalize` |
-| `default_precision_meters` | `integer` | no | | Used when policy is `generalize` |
-| `description` | `text` | no | | |
+Phase 1. **Fields:** id; code:text UNIQUE; common_name:text UNIQUE; scientific_name:text?; species_group:text; default_risk_code:text FK ref.risk_levels.code; is_active:boolean=true; description:text?; C; U.
 
-Checks: `alert_policy IN ('suppress', 'generalize')`, `default_precision_meters >= 500`. The public-alert check uses the same 500 m floor, so a zone type cannot be configured finer than an alert is allowed to show.
+**Integrity and indexes:** code lowercase slug; group mammal/reptile/bird/other; index(is_active).
 
-Seed: park `suppress` / 1000 (unused), buffer `generalize` / 1000, human corridor `generalize` / 500. The public alert check still enforces a floor of 500.
+**Access and retention:** Public active projection; no exact location. RESTRICT references on removal.
 
----
+### ref.data_sources
 
-## ref.species
+Phase 1. **Fields:** code:text PK; label:text; is_automated:boolean=false; trust_rank:smallint UNIQUE; is_active:boolean=true.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `code` | `text` | no | | Unique stable slug, e.g. `african_elephant` |
-| `common_name` | `text` | no | | Unique |
-| `scientific_name` | `text` | yes | | |
-| `species_group` | `text` | no | | `mammal`, `reptile`, `bird`, `other` |
-| `default_risk_code` | `text` | no | | FK → `ref.risk_levels(code)` |
-| `is_active` | `boolean` | no | `true` | Inactive species remain for old reports |
-| `description` | `text` | yes | | Public natural-history note, not a location |
-| `created_at` | `timestamptz` | no | `now()` | |
-| `updated_at` | `timestamptz` | no | `now()` | |
+**Integrity and indexes:** community/verified_guide/ranger/authority/sensor codes. is_automated iff sensor. Source assigned server-side.
 
-Checks: `code ~ '^[a-z0-9_]{2,40}$'`, `species_group IN ('mammal', 'reptile', 'bird', 'other')`.
+**Access and retention:** Active catalog; sensor ingress disabled until separate scope approval.
 
-Index: unique `code`, unique `common_name`, btree `(is_active)`.
+### ref.roles
 
----
+Phase 1. **Fields:** code:text PK; label:text; description:text; is_staff:boolean.
 
-## ref.data_sources
+**Integrity and indexes:** verified_guide/ranger/wildlife_authority/administrator. Profile account_kind grants none of these.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `code` | `text` | no | | PK. `community`, `verified_guide`, `ranger`, `authority`, `sensor` |
-| `label` | `text` | no | | |
-| `description` | `text` | no | | |
-| `is_automated` | `boolean` | no | `false` | `true` only for `sensor` |
-| `trust_rank` | `smallint` | no | | Higher means more trusted. Unique. |
-| `is_active` | `boolean` | no | `true` | |
+**Access and retention:** Not a public authorization oracle; preserve referenced codes.
 
-Checks: `is_automated = (code = 'sensor')`.
+### ref.permissions
 
----
+Phase 1. **Fields:** code:text PK; description:text.
 
-## ref.roles
+**Integrity and indexes:** Explicit permission matrix below; no implicit administrator wildcard.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `code` | `text` | no | | PK. `verified_guide`, `ranger`, `wildlife_authority`, `administrator` |
-| `label` | `text` | no | | |
-| `description` | `text` | no | | |
-| `is_staff` | `boolean` | no | | Staff pool required when true |
-
-`verified_guide.is_staff` is false. The other three are true. A user with no row in `identity.user_roles` is a normal account.
-
----
-
-## ref.permissions
+**Access and retention:** Staff role management only.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `code` | `text` | no | | PK |
-| `description` | `text` | no | | |
+### ref.role_permissions
 
-Seed codes:
+Phase 1. **Fields:** role_code:text PK/FK ref.roles.code; permission_code:text PK/FK ref.permissions.code.
 
-| Code | Held by |
-| --- | --- |
-| `report.submit_restricted` | ranger, wildlife_authority, administrator |
-| `report.read_restricted` | ranger, wildlife_authority, administrator |
-| `report.read_sensitive_location` | ranger, wildlife_authority, administrator |
-| `report.verify` | ranger, wildlife_authority, administrator |
-| `alert.withdraw` | ranger, wildlife_authority, administrator |
-| `alert.publish_manual` | wildlife_authority, administrator |
-| `zone.manage` | wildlife_authority, administrator |
-| `species.manage` | wildlife_authority, administrator |
-| `safety_instruction.manage` | wildlife_authority, administrator |
-| `emergency_contact.manage` | wildlife_authority, administrator |
-| `user.grant_role` | administrator |
-| `audit.read` | administrator |
-
-Ordinary reporting and self-service do not have permission rows. Any active user may call `api.submit_report` for non-restricted kinds. The function checks `users.status = 'active'`.
-
----
-
-## ref.role_permissions
+**Integrity and indexes:** Composite PK(role_code,permission_code).
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `role_code` | `text` | no | | PK, FK → `ref.roles(code)` |
-| `permission_code` | `text` | no | | PK, FK → `ref.permissions(code)` |
+**Access and retention:** Restricted; audited changes.
 
----
+### ref.geographic_zones
 
-## ref.geographic_zones
+Phase 1. **Fields:** id; code:text UNIQUE; internal_name:text; C.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `name` | `text` | no | | Unique among active zones |
-| `zone_type_code` | `text` | no | | FK → `ref.zone_types(code)` |
-| `boundary` | `geography(MultiPolygon, 4326)` | no | | |
-| `is_active` | `boolean` | no | `true` | Inactive polygons are ignored at ingest |
-| `source_note` | `text` | no | | Who supplied the polygon and when |
-| `description` | `text` | yes | | |
-| `created_at` | `timestamptz` | no | `now()` | |
-| `updated_at` | `timestamptz` | no | `now()` | |
-
-Checks: `char_length(name) BETWEEN 1 AND 120`, `ST_IsValid(boundary::geometry)`.
-
-Indexes: GiST `(boundary)`, btree `(zone_type_code) WHERE is_active`, unique `(name) WHERE is_active`.
-
----
-
-## ref.safety_instructions
-
-One instruction can apply to all species (`species_id` null), all risk levels (`risk_code` null), or one of each. The API resolves the most specific match: species+risk+activity, then species+activity, then risk+activity, then activity with both nulls.
-
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `species_id` | `uuid` | yes | | FK → `ref.species(id)` `ON DELETE RESTRICT` |
-| `risk_code` | `text` | yes | | FK → `ref.risk_levels(code)` |
-| `activity_context` | `text` | no | | See check |
-| `title` | `text` | no | | |
-| `body` | `text` | no | | |
-| `sort_order` | `smallint` | no | `0` | |
-| `is_active` | `boolean` | no | `true` | |
-| `created_at` | `timestamptz` | no | `now()` | |
-| `updated_at` | `timestamptz` | no | `now()` | |
+**Integrity and indexes:** Stable identity only; classification/geometry/status live on immutable zone_versions, not mutable catalog rows.
 
-Checks: `activity_context IN ('general', 'walking', 'driving', 'camping', 'river', 'night')`, `char_length(title) BETWEEN 1 AND 160`, `char_length(body) BETWEEN 1 AND 4000`.
+**Access and retention:** Staff; public reads use public_areas, not this table.
 
-Unique: `UNIQUE NULLS NOT DISTINCT (species_id, risk_code, activity_context, title)`.
+### ref.zone_policy_versions
 
-Index: btree `(species_id, activity_context, risk_code) WHERE is_active`.
+Phase 1. **Fields:** id; version:integer UNIQUE; status:text=draft; effective_at:timestamptz?; approved_by:uuid? FK identity.users.id; approved_at:timestamptz?; C.
 
----
+**Integrity and indexes:** status draft/approved/active/retired; version>0; activation requires approval/time and complete valid zones. Partial unique constant index WHERE status=active; activation transaction serializes switching.
 
-## ref.emergency_contacts
+**Access and retention:** Staff zone.manage; history retained; no public geometry.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `name` | `text` | no | | |
-| `organization` | `text` | no | | |
-| `phone` | `text` | no | | E.164 preferred |
-| `email` | `citext` | yes | | |
-| `zone_id` | `uuid` | yes | | FK → `ref.geographic_zones(id)`. Null means the whole operating area. |
-| `contact_kind` | `text` | no | | `police`, `wildlife_authority`, `medical`, `ranger_station`, `general` |
-| `priority` | `smallint` | no | `100` | Lower sorts first |
-| `is_public` | `boolean` | no | `true` | Public view filters `true` |
-| `is_active` | `boolean` | no | `true` | |
-| `created_at` | `timestamptz` | no | `now()` | |
-| `updated_at` | `timestamptz` | no | `now()` | |
+### ref.zone_versions
 
-Checks: `contact_kind` in the list above, `char_length(phone) BETWEEN 3 AND 32`.
+Phase 1. **Fields:** id; zone_id:uuid FK ref.geographic_zones.id; policy_id:uuid FK ref.zone_policy_versions.id; zone_type_code:text FK ref.zone_types.code; boundary:geography(MultiPolygon,4326); status:text; source_note:text; source_date:date; C.
 
-Index: btree `(is_public, is_active, priority)`, btree `(zone_id)`.
+**Integrity and indexes:** UNIQUE(zone_id,policy_id); status enabled/disabled; nonempty valid SRID geometry, authoritative source. GiST(boundary); btree(policy_id,status). Immutable after bundle approval; archive referenced rows.
 
----
+**Access and retention:** Exact policy geometry restricted; versioned human/protected/corridor shapes. Staff reviewer only.
 
-## identity.users
+### ref.public_areas
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `email` | `citext` | no | | Unique |
-| `username` | `citext` | no | | Unique. Stored lowercase. |
-| `password_hash` | `text` | no | | bcrypt or argon2 string. Never selected by a public view. |
-| `status` | `text` | no | `'active'` | `active`, `suspended`, `pending_verification`, `deactivated` |
-| `email_verified_at` | `timestamptz` | yes | | |
-| `created_at` | `timestamptz` | no | `now()` | |
-| `updated_at` | `timestamptz` | no | `now()` | |
-| `last_login_at` | `timestamptz` | yes | | |
+Phase 1. **Fields:** id; code:text; revision:integer; label:text; safe_landmark:text?; area:geography(MultiPolygon,4326); center:geography(Point,4326); warning_radius_m:integer; kind:text; status:text; approved_by:uuid? FK identity.users.id; approved_at:timestamptz?; C.
 
-Checks:
+**Integrity and indexes:** UNIQUE(code,revision); kind human/corridor; valid nonempty geography and center covered by area; radius>0; draft/published/retired with approval pairing. GiST(area), GiST(center); index(status,code). Immutable published revisions. Minimum area/public sensitivity rules are tested publication constraints, not rounding.
 
-- `status IN ('active', 'suspended', 'pending_verification', 'deactivated')`
-- `username ~ '^[a-z0-9_]{3,30}$'`
-- `char_length(email) BETWEEN 6 AND 254` and `email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'`
-- `char_length(password_hash) BETWEEN 50 AND 200`
+**Access and retention:** Public published projection; independent of protected geometry. Offline permitted only approved coarse areas.
 
-Indexes: unique `email`, unique `username`, btree `(status)`.
+### ref.corridor_rules
 
-Deactivation keeps the row so report foreign keys remain valid. A deactivated account cannot pass `api.submit_report` or `api.authenticate`.
+Phase 2. **Fields:** id; zone_version_id:uuid FK ref.zone_versions.id; public_area_id:uuid FK ref.public_areas.id; version:integer; travel_mode:text; risk_code:text FK ref.risk_levels.code; rule_kind:text; timezone:text; weekday_mask:smallint; starts_local:time?; ends_local:time?; valid_from:date; valid_until:date?; message:text; status:text; approved_by:uuid? FK identity.users.id; approved_at:timestamptz?; C.
 
----
+**Integrity and indexes:** UNIQUE(zone_version_id,version,travel_mode); travel_mode walking/cycling/driving; rule_kind advisory/restriction; status draft/published/retired. weekday mask 1–127; time pair both set or both null (all day); unequal times; valid_until>=valid_from; timezone Africa/Harare initially; approval pairing. Zone must classify corridor. Index(status,valid_from,valid_until). Distinct versions represent seasonal periods; conflicts resolved to most restrictive active rule.
 
-## identity.user_profiles
+**Access and retention:** Public safe area/message only; original wildlife corridor geometry staff-only. Dates/schedule review required.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `user_id` | `uuid` | no | | PK, FK → `identity.users(id)` `ON DELETE CASCADE` |
-| `display_name` | `text` | no | | |
-| `bio` | `text` | yes | | |
-| `locality` | `text` | yes | | Town or suburb name. Not a coordinate. |
-| `account_kind` | `text` | no | | Self-described. Grants no permission. |
-| `organization` | `text` | yes | | |
-| `phone` | `text` | yes | | Personal. Omitted from public profile views. |
-| `avatar_storage_key` | `text` | yes | | Object storage key |
-| `avatar_content_type` | `text` | yes | | `image/jpeg` or `image/png` |
-| `avatar_byte_size` | `integer` | yes | | |
-| `avatar_updated_at` | `timestamptz` | yes | | |
-| `created_at` | `timestamptz` | no | `now()` | |
-| `updated_at` | `timestamptz` | no | `now()` | |
+### ref.safety_instructions
 
-Checks:
+Phase 1. **Fields:** id; code:text UNIQUE; species_id:uuid? FK ref.species.id; risk_code:text? FK ref.risk_levels.code; travel_mode:text; C.
 
-- `account_kind IN ('resident', 'tourist', 'guide', 'wildlife_personnel')`
-- `char_length(display_name) BETWEEN 1 AND 80`
-- `bio IS NULL OR char_length(bio) <= 500`
-- Avatar key, content type, and byte size are all null or all present
-- `avatar_content_type IS NULL OR avatar_content_type IN ('image/jpeg', 'image/png')`
-- `avatar_byte_size IS NULL OR avatar_byte_size BETWEEN 1 AND 5000000`
+**Integrity and indexes:** mode walking/cycling/driving; null species/risk means generic guidance. UNIQUE NULLS NOT DISTINCT(species_id,risk_code,travel_mode,code).
 
-No home latitude or longitude column exists.
+**Access and retention:** Stable catalog; no body here; versions below. Do not duplicate a safety schema.
 
----
+### ref.safety_instruction_versions
 
-## identity.user_follows
+Phase 1. **Fields:** id; instruction_id:uuid FK ref.safety_instructions.id; version:integer; language:text; title:text; status:text=draft; reviewer_id:uuid? FK identity.users.id; approved_at:timestamptz?; valid_from:timestamptz?; valid_until:timestamptz?; content_hash:bytea; C.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `follower_id` | `uuid` | no | | PK, FK → `identity.users(id)` `ON DELETE CASCADE` |
-| `followee_id` | `uuid` | no | | PK, FK → `identity.users(id)` `ON DELETE CASCADE` |
-| `created_at` | `timestamptz` | no | `now()` | |
-
-Check: `follower_id <> followee_id`.
-
-Index: btree `(followee_id)` for "who follows this guide".
+**Integrity and indexes:** UNIQUE(instruction_id,version,language); status draft/in_review/published/retired; positive version; hash 32 bytes; published needs approved reviewer and valid_from; valid_until>valid_from; title 1–160. Published versions immutable. Index(instruction_id,language,status).
 
----
-
-## identity.user_roles
-
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `user_id` | `uuid` | no | | FK → `identity.users(id)` `ON DELETE RESTRICT` |
-| `role_code` | `text` | no | | FK → `ref.roles(code)` |
-| `granted_by` | `uuid` | yes | | FK → `identity.users(id)` `ON DELETE RESTRICT` |
-| `granted_at` | `timestamptz` | no | `now()` | |
-| `revoked_at` | `timestamptz` | yes | | |
-| `revoked_by` | `uuid` | yes | | FK → `identity.users(id)` `ON DELETE RESTRICT` |
-
-Checks: `revoked_at IS NULL OR revoked_at >= granted_at`, and `revoked_at` / `revoked_by` are both null or both set.
-
-Index: unique `(user_id, role_code) WHERE revoked_at IS NULL`. Btree `(role_code) WHERE revoked_at IS NULL`.
-
----
-
-## identity.auth_sessions
-
-Server-side refresh sessions. Access tokens are short-lived JWTs and are not rows.
-
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `user_id` | `uuid` | no | | FK → `identity.users(id)` `ON DELETE CASCADE` |
-| `token_hash` | `text` | no | | Unique. SHA-256 hex of the refresh token. |
-| `expires_at` | `timestamptz` | no | | |
-| `revoked_at` | `timestamptz` | yes | | |
-| `created_at` | `timestamptz` | no | `now()` | |
-| `user_agent` | `text` | yes | | Truncate at 300 characters in the function |
-| `client_ip` | `inet` | yes | | |
-
-Checks: `expires_at > created_at`, `char_length(token_hash) = 64`.
-
-Indexes: unique `token_hash`, btree `(user_id, expires_at)`.
-
----
-
-## identity.notification_preferences
+**Access and retention:** Public only approved valid projection; signed offline packs with validity. Retain review history.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `user_id` | `uuid` | no | | PK, FK → `identity.users(id)` `ON DELETE CASCADE` |
-| `nearby_alerts_enabled` | `boolean` | no | `true` | |
-| `radius_meters` | `integer` | no | `5000` | |
-| `minimum_risk_code` | `text` | no | `'moderate'` | FK → `ref.risk_levels(code)` |
-| `in_app_enabled` | `boolean` | no | `true` | |
-| `push_enabled` | `boolean` | no | `false` | |
-| `email_enabled` | `boolean` | no | `false` | |
-| `quiet_hours_start` | `time` | yes | | Local civil time, Africa/Harare |
-| `quiet_hours_end` | `time` | yes | | Both null or both set |
-| `updated_at` | `timestamptz` | no | `now()` | |
+### ref.safety_instruction_steps
 
-Checks: `radius_meters BETWEEN 500 AND 50000`. Quiet hours both null or both non-null. Created with the user in the register transaction. There is no separate `created_at`; the user row has it.
+Phase 1. **Fields:** version_id:uuid PK/FK ref.safety_instruction_versions.id; ordinal:smallint PK; body:text.
 
----
+**Integrity and indexes:** Composite PK(version_id,ordinal); ordinal>0; body 1–4000; publication requires nonempty contiguous steps under transaction.
 
-## identity.notification_species_mutes
+**Access and retention:** Public through published parent; cascade only deleting unpublished draft version.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `user_id` | `uuid` | no | | PK, FK → `identity.users(id)` `ON DELETE CASCADE` |
-| `species_id` | `uuid` | no | | PK, FK → `ref.species(id)` `ON DELETE CASCADE` |
-| `created_at` | `timestamptz` | no | `now()` | |
+### ref.emergency_contacts
 
-A muted species is skipped when the worker inserts `alerting.notifications`. The public alert itself is unchanged.
+Phase 1. **Fields:** id; name:text; organization:text; phone:text; email:citext?; zone_id:uuid? FK ref.geographic_zones.id; contact_kind:text; priority:smallint=100; is_public:boolean=true; is_active:boolean=true; verified_at:timestamptz?; C; U.
 
----
+**Integrity and indexes:** phone length 3–32; kind police/wildlife_authority/medical/ranger_station/general; index(is_public,is_active,priority).
 
-## reporting.reports
+**Access and retention:** Public projection requires public+active and excludes internal zone linkage. Staff private directory via permission; periodically review accuracy.
 
-Header for every sighting, safety incident, and restricted report. Coordinates are not on this table.
+### identity.users
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `reporter_user_id` | `uuid` | yes | | FK → `identity.users(id)` `ON DELETE RESTRICT`. Null only for sensors. |
-| `species_id` | `uuid` | yes | | FK → `ref.species(id)` `ON DELETE RESTRICT` |
-| `species_note` | `text` | yes | | Required when `species_id` is null. Optional qualifier when it is set. |
-| `report_kind` | `text` | no | | See check |
-| `source_code` | `text` | no | | FK → `ref.data_sources(code)` |
-| `visibility` | `text` | no | | `public_candidate` or `restricted` |
-| `status` | `text` | no | `'submitted'` | `submitted`, `under_review`, `verified`, `rejected`, `closed` |
-| `risk_code` | `text` | no | | FK → `ref.risk_levels(code)`. Set from the species by the function. |
-| `publication_outcome` | `text` | no | `'pending'` | See check |
-| `observed_at` | `timestamptz` | no | | When the reporter says they saw the animal |
-| `animal_count` | `integer` | no | `1` | |
-| `activity_context` | `text` | no | `'general'` | Same set as safety instructions |
-| `summary` | `text` | no | | Reporter narrative |
-| `idempotency_key` | `uuid` | yes | | Client retry key |
-| `created_at` | `timestamptz` | no | `now()` | |
-| `updated_at` | `timestamptz` | no | `now()` | |
+Phase 1. **Fields:** id; email:citext UNIQUE; username:citext UNIQUE; password_hash:text; credential_version:integer=1; status:text?; email_verified_at:timestamptz?; last_login_at:timestamptz?; C; U; legacy is_active:boolean and is_email_verified:boolean retained during adoption.
 
-Checks:
+**Integrity and indexes:** Target status active/suspended/pending_verification/deactivated; nullable only during approved transition; legacy unclassified accounts cannot authenticate. Username text-cast lowercase regex and length 3–30; email length 6–254 plus boundary validation; hash encoded format/size per approved algorithms, not arbitrary 200-char Argon2 cap; credential_version>0. Index(status). Do not fabricate legacy mapping.
 
-- `report_kind IN ('sighting', 'safety_incident', 'snare', 'fence_breach', 'animal_injury', 'other')`
-- `visibility IN ('public_candidate', 'restricted')`
-- `status IN ('submitted', 'under_review', 'verified', 'rejected', 'closed')`
-- `publication_outcome IN ('pending', 'published', 'suppressed_protected_area', 'suppressed_restricted_kind', 'suppressed_outside_corridor', 'withdrawn')`
-- `activity_context IN ('general', 'walking', 'driving', 'camping', 'river', 'night')`
-- `animal_count BETWEEN 1 AND 500`
-- `char_length(summary) BETWEEN 1 AND 2000`
-- `species_note IS NULL OR char_length(species_note) BETWEEN 1 AND 200`
-- `species_id IS NOT NULL OR species_note IS NOT NULL`
-- `(source_code = 'sensor' AND reporter_user_id IS NULL) OR (source_code <> 'sensor' AND reporter_user_id IS NOT NULL)`
-- `report_kind NOT IN ('snare', 'fence_breach') OR visibility = 'restricted'`
-- `observed_at <= now() + interval '5 minutes'`
-- `observed_at > now() - interval '7 days'` for rows inserted by the public function (enforced in the function, not as a table check, so staff can backfill an older ranger report)
+**Access and retention:** Only auth functions can return hash to trusted Node auth service. Accounts deactivated; dependent historical records RESTRICT deletion.
 
-Indexes:
+### identity.user_profiles
 
-- btree `(reporter_user_id, created_at DESC)`
-- btree `(status, observed_at DESC)`
-- btree `(species_id)`
-- btree `(visibility, report_kind)`
-- unique `(reporter_user_id, idempotency_key) WHERE idempotency_key IS NOT NULL`
+Phase 1. **Fields:** user_id:uuid PK/FK identity.users.id; display_name:text; bio:text?; locality:text?; account_kind:text; organization:text?; phone:text?; avatar_storage_key:text?; avatar_content_type:text?; avatar_byte_size:integer?; avatar_updated_at:timestamptz?; C; U.
 
----
+**Integrity and indexes:** User FK CASCADE; display 1–80, bio<=500; account_kind resident/tourist/guide/wildlife_personnel; avatar key/type/size all-or-none, approved type and 1–5000000 bytes. Existing missing fields require approved reconciliation.
 
-## sensitive.report_locations
+**Access and retention:** Own profile functions; public profile excludes phone/email/storage key and uses sanitized avatar URL. No coordinates.
 
-The exact fix. One row per report. No application role is granted this table.
+### identity.user_follows
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `report_id` | `uuid` | no | | PK, FK → `reporting.reports(id)` `ON DELETE CASCADE` |
-| `position` | `geography(Point, 4326)` | no | | |
-| `accuracy_meters` | `numeric(6,1)` | yes | | Device-reported accuracy, if the client sent it |
-| `recorded_at` | `timestamptz` | no | `now()` | When the row was written, not when the animal was seen |
+Phase 2. **Fields:** follower_id:uuid PK/FK identity.users.id; followee_id:uuid PK/FK identity.users.id; C.
 
-Checks: `accuracy_meters IS NULL OR accuracy_meters BETWEEN 0 AND 10000`.
+**Integrity and indexes:** Both user FKs CASCADE; composite PK; unequal users; index(follower_id,created_at,followee_id), index(followee_id,created_at,follower_id) for keysets.
 
-Index: GiST `(position)`.
+**Access and retention:** Public profile summaries only if product follow visibility approved; own writes; no location trail.
 
-Retention deletes this row's data through an owner function. It does not leave a nullable position behind, because a null would look like a missing ingest. The function deletes the row and audits `location.expired`. The report header remains.
+### identity.user_roles
 
----
+Phase 1. **Fields:** id; user_id:uuid FK identity.users.id; role_code:text FK ref.roles.code; granted_by:uuid? FK identity.users.id; granted_at:timestamptz=now(); revoked_at:timestamptz?; revoked_by:uuid? FK identity.users.id.
 
-## reporting.report_zone_hits
+**Integrity and indexes:** Revocation pair both null/set, revoked_at>=granted_at; partial UNIQUE(user_id,role_code) WHERE revoked_at IS NULL; index(role_code) active. Null granter only approved bootstrap.
 
-Geofence result copied at ingest so later polygon edits do not change history.
+**Access and retention:** Audited administrator operations with no automatic GPS role.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `report_id` | `uuid` | no | | PK, FK → `reporting.reports(id)` `ON DELETE CASCADE` |
-| `zone_id` | `uuid` | no | | PK, FK → `ref.geographic_zones(id)` `ON DELETE RESTRICT` |
-| `zone_type_code` | `text` | no | | Copy of the type at match time |
-| `alert_policy` | `text` | no | | Copy of `suppress` or `generalize` |
+### identity.auth_sessions
 
-Checks: `alert_policy IN ('suppress', 'generalize')`.
+Phase 1. **Fields:** id; user_id:uuid FK identity.users.id; created_at:timestamptz=now(); last_used_at:timestamptz; idle_expires_at:timestamptz; absolute_expires_at:timestamptz; revoked_at:timestamptz?; user_agent:text?; client_ip:inet?.
 
-Index: btree `(zone_id)`.
+**Integrity and indexes:** User FK CASCADE after retention approval; expiries>creation and idle<=absolute; agent<=300; index(user_id,created_at,id). One row is a device session and refresh family; no raw token column.
 
-Staff-only through `api.list_report_zone_hits`. The reporter receives `publication_outcome`, not the hit list, so a suppressed report does not reveal which park polygon matched.
+**Access and retention:** Auth service; own session summaries; remove after approved post-expiry retention, never before needed reuse detection.
 
----
+### identity.access_tokens
 
-## reporting.report_media
+Phase 1. **Fields:** id; session_id:uuid FK identity.auth_sessions.id; token_hash:bytea UNIQUE; expires_at:timestamptz; revoked_at:timestamptz?; C.
 
-Metadata only. Objects live in object storage under `storage_key`.
+**Integrity and indexes:** Session FK CASCADE; digest exactly 32 bytes; expiry>creation; index(session_id,expires_at).
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `report_id` | `uuid` | no | | FK → `reporting.reports(id)` `ON DELETE CASCADE` |
-| `storage_key` | `text` | no | | Unique |
-| `content_type` | `text` | no | | `image/jpeg`, `image/png`, `image/webp` |
-| `byte_size` | `integer` | no | | |
-| `width_px` | `integer` | yes | | |
-| `height_px` | `integer` | yes | | |
-| `sha256` | `text` | no | | Hex |
-| `visibility` | `text` | no | | `public` or `restricted` |
-| `exif_stripped` | `boolean` | no | | Must be true |
-| `created_at` | `timestamptz` | no | `now()` | |
+**Access and retention:** DB-verifiable opaque bearer authority; no hash output to ordinary app; no JWT is implied.
 
-Checks:
+### identity.refresh_tokens
 
-- `content_type IN ('image/jpeg', 'image/png', 'image/webp')`
-- `byte_size BETWEEN 1 AND 15000000`
-- `exif_stripped = true`
-- `visibility IN ('public', 'restricted')`
-- `char_length(sha256) = 64`
-- `width_px IS NULL OR width_px BETWEEN 1 AND 20000`, same for height
+Phase 1. **Fields:** id; session_id:uuid FK identity.auth_sessions.id; generation:integer; token_hash:bytea UNIQUE; expires_at:timestamptz; consumed_at:timestamptz?; revoked_at:timestamptz?; C.
 
-Trigger: if the parent report is `restricted`, `visibility` must be `restricted`.
+**Integrity and indexes:** Session FK CASCADE; UNIQUE(session_id,generation), generation>=0, digest32, expiry>creation; partial UNIQUE(session_id) WHERE consumed_at IS NULL AND revoked_at IS NULL. Family lock serializes rotation; consumption/reuse atomically handled.
 
-Indexes: unique `storage_key`, btree `(report_id)`.
+**Access and retention:** Auth only; preserve consumed generations until family expiry plus review retention.
 
----
+### identity.account_tokens
 
-## reporting.confirmations
+Phase 1. **Fields:** id; user_id:uuid FK identity.users.id; purpose:text; token_hash:bytea UNIQUE; expires_at:timestamptz; consumed_at:timestamptz?; credential_version:integer; C.
 
-A community user states they saw the same situation. This does not change `verification_state`.
+**Integrity and indexes:** User FK CASCADE; purpose reset_password/verify_email; digest32; expiry>creation; index(user_id,purpose,expires_at); consume under lock and verify current credential/version intent.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `report_id` | `uuid` | no | | PK, FK → `reporting.reports(id)` `ON DELETE CASCADE` |
-| `user_id` | `uuid` | no | | PK, FK → `identity.users(id)` `ON DELETE RESTRICT` |
-| `created_at` | `timestamptz` | no | `now()` | |
+**Access and retention:** Auth only; purpose-bound and never public hashes; expire and retain only minimal security history.
 
-The function rejects a confirmation where `user_id` equals `reporter_user_id`, and it rejects confirmations on `restricted` reports from callers without `report.read_restricted`.
+### identity.notification_preferences
 
-Index: the primary key, plus btree `(user_id)`.
+Phase 1. **Fields:** user_id:uuid PK/FK identity.users.id; nearby_alerts_enabled:boolean=true; radius_meters:integer=5000; minimum_risk_code:text=moderate FK ref.risk_levels.code; in_app_enabled:boolean=true; push_enabled:boolean=false; email_enabled:boolean=false; quiet_hours_start:time?; quiet_hours_end:time?; U.
 
-Public alerts expose `confirmation_count` as `COUNT(*)` from this table through the view. A cached counter is not stored until a measurement says the count is hot.
+**Integrity and indexes:** User FK CASCADE; radius 500–50000; quiet-hours paired. Preferences alone do not locate a user; explicit public-area subscriptions or transient foreground proximity are required.
 
----
+**Access and retention:** Own functions; no persistent home/device GPS. User parent can exist without preferences during adoption.
 
-## reporting.verifications
+### identity.notification_species_mutes
 
-Official review. Several rows per report are allowed; the latest is current.
+Phase 1. **Fields:** user_id:uuid PK/FK identity.users.id; species_id:uuid PK/FK ref.species.id; C.
 
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `report_id` | `uuid` | no | | FK → `reporting.reports(id)` `ON DELETE RESTRICT` |
-| `verifier_user_id` | `uuid` | no | | FK → `identity.users(id)` `ON DELETE RESTRICT` |
-| `outcome` | `text` | no | | `confirmed`, `disputed`, `rejected`, `needs_more_evidence` |
-| `notes` | `text` | yes | | Staff only. Max 4000 characters. |
-| `created_at` | `timestamptz` | no | `now()` | |
+**Integrity and indexes:** Composite PK; user/species FKs CASCADE; index(species_id).
 
-Checks: `outcome` in the list above, `notes IS NULL OR char_length(notes) BETWEEN 1 AND 4000`.
+**Access and retention:** Own functions; mute affects notification fan-out, not public alert presence.
 
-Index: btree `(report_id, created_at DESC)`.
+### identity.visitor_sessions
 
-`api.verify_report` maps outcomes onto the report and the alert:
+Phase 3. **Fields:** id; qr_access_point_id:uuid? FK tourism.qr_access_points.id; token_hash:bytea UNIQUE; expires_at:timestamptz; revoked_at:timestamptz?; consent_version:text; C.
 
-| Outcome | Report status | Public alert |
+**Integrity and indexes:** digest32; expiry>creation; index(expires_at). No user role or staff/session-family membership.
+
+**Access and retention:** Read/subscription scope only; 24h proposed TTL, 30-day post-expiry purge; no report writes in initial proposal.
+
+### reporting.reports
+
+Phase 1. **Fields:** id; submission_ref:uuid UNIQUE; reporter_user_id:uuid? FK identity.users.id; species_id:uuid? FK ref.species.id; species_note:text?; reported_danger_code:text? FK ref.risk_levels.code; assessed_danger_code:text FK ref.risk_levels.code; behavioral_note:text; report_kind:text; source_code:text FK ref.data_sources.code; capture_source:text; observed_at:timestamptz; device_captured_at:timestamptz?; received_at:timestamptz=now(); temporal_class:text; visibility:text; status:text=submitted; publication_outcome:text=pending; policy_id:uuid FK ref.zone_policy_versions.id; idempotency_key:uuid; revision:bigint=1; C; U.
+
+**Integrity and indexes:** Species or note required; note<=200, behavior1–2000; source sensor iff reporter null; non-sensor requires reported danger. Kind sighting/safety_incident/animal_injury/other/snare/fence_breach; restricted kinds force visibility restricted. capture_source camera/gallery/unknown. temporal live/delayed/historical/unknown; status submitted/under_review/verified/rejected/closed; publication pending/published/not_published_historical/withheld/withdrawn. UNIQUE(reporter_user_id,idempotency_key) for community; future sensor idempotency separately designed. Index(reporter_user_id,created_at,id), (status,created_at,id), (species_id).
+
+**Access and retention:** Own scoped submission receipt; staff headers without coordinates. Never expose internal id publicly; precise observation timestamps/behavior are not automatic public text.
+
+### sensitive.report_locations
+
+Phase 1. **Fields:** report_id:uuid PK/FK reporting.reports.id; position:geography(Point,4326); accuracy_meters:numeric(6,1)?; recorded_at:timestamptz=now(); retention_until:timestamptz; hold_until:timestamptz?.
+
+**Integrity and indexes:** Report FK CASCADE only on approved report deletion; nonempty valid point; accuracy0–10000; retention>recorded; GiST(position), index(retention_until).
+
+**Access and retention:** No public/staff direct SELECT. Scoped audited read only; 0..1 per report after retention. Hold changes audited with reason.
+
+### reporting.report_zone_hits
+
+Phase 1. **Fields:** report_id:uuid PK/FK reporting.reports.id; zone_version_id:uuid PK/FK ref.zone_versions.id; admission_policy:text; publication_policy:text.
+
+**Integrity and indexes:** Composite PK; policy copy allow/deny/none and allow/suppress; report and zone version must share policy bundle via trigger/function; index(zone_version_id). Report FK CASCADE.
+
+**Access and retention:** Restricted evidence; no public hit names/ids. No denied community report is stored.
+
+### reporting.report_media
+
+Phase 1. **Fields:** id; report_id:uuid FK reporting.reports.id; content_type:text; byte_size:integer; width_px:integer?; height_px:integer?; sha256:bytea; processing_status:text=quarantined; derivative_storage_key:text?; metadata_stripped:boolean=false; extraction_status:text=pending; capture_source:text; uploaded_at:timestamptz=now(); retention_until:timestamptz.
+
+**Integrity and indexes:** digest32; jpg/png/webp only initially, bytes1–15000000, dimensions1–20000 if set; extraction pending/complete/absent/failed; processing quarantined/processing/needs_review/approved/rejected/deleted. Approved requires stripped derivative, successful decoding/scan/moderation. UNIQUE(report_id,sha256) prevents duplicate upload within report, no cross-user existence oracle. index(report_id,uploaded_at,id), index(processing_status).
+
+**Access and retention:** Private derivative keys resolved through access-checked proxy; original key only sensitive evidence. Public media requires active eligible alert and approved derivative.
+
+### sensitive.media_evidence
+
+Phase 1. **Fields:** media_id:uuid PK/FK reporting.report_media.id; original_storage_key:text UNIQUE; original_sha256:bytea; exif_position:geography(Point,4326)?; exif_capture_local:text?; exif_offset_minutes:smallint?; exif_captured_at:timestamptz?; device_capture_at:timestamptz?; extractor_version:text; extraction_status:text; extracted_at:timestamptz?; retention_until:timestamptz; hold_until:timestamptz?.
+
+**Integrity and indexes:** Media FK CASCADE only via approved cleanup; digest32, offset bounded -840..840; exif_captured_at only when offset/time is interpretable. original/exif position untrusted, no unrestricted JSON EXIF blob. GiST(exif_position) only if investigation query warrants; index(retention_until).
+
+**Access and retention:** Original bytes private quarantine/evidence bucket; staff report.read_media_evidence plus scope/reason/audit. Retention per ADR005.
+
+### reporting.location_checks
+
+Phase 1. **Fields:** id; report_id:uuid FK reporting.reports.id; media_id:uuid? FK reporting.report_media.id; policy_id:uuid FK ref.zone_policy_versions.id; result:text; algorithm_version:text; checked_at:timestamptz=now().
+
+**Integrity and indexes:** result consistent/mismatch/insufficient/failed; media must belong to report when set (composite ownership assertion); index(report_id,checked_at,id). Append-only; no raw distances/GPS in public output.
+
+**Access and retention:** Staff investigation; own receipt only coarse needs_review. Metadata agreement is not verification of truth.
+
+### reporting.status_history
+
+Phase 1. **Fields:** id; report_id:uuid FK reporting.reports.id; from_status:text?; to_status:text; actor_user_id:uuid? FK identity.users.id; reason_code:text; revision:bigint; C.
+
+**Integrity and indexes:** UNIQUE(report_id,revision); valid state graph and consecutive revision under report lock; null from_status only initial. Actor null only authorized system operation. index(report_id,created_at,id).
+
+**Access and retention:** Append-only owner operations; public gets safe current status only; no exact fields.
+
+### reporting.verifications
+
+Phase 1. **Fields:** id; report_id:uuid FK reporting.reports.id; verifier_user_id:uuid FK identity.users.id; outcome:text; assessed_danger_code:text? FK ref.risk_levels.code; notes:text?; C.
+
+**Integrity and indexes:** Outcome confirmed/disputed/rejected/needs_more_evidence; notes<=4000; permission checked; index(report_id,created_at,id). Append-only; update header/revision and history atomically.
+
+**Access and retention:** Staff official verification, never equivalent to community votes; notes restricted.
+
+### reporting.community_verifications
+
+Phase 2. **Fields:** id; public_alert_id:uuid FK alerting.public_alerts.id; user_id:uuid FK identity.users.id; feedback:text; superseded_at:timestamptz?; C.
+
+**Integrity and indexes:** feedback still_here/moved_away; partial UNIQUE(public_alert_id,user_id) WHERE superseded_at IS NULL; index(public_alert_id,created_at,id). Lock current vote and append replacement; deny reporter self-vote through internal mapping.
+
+**Access and retention:** Public approved aggregates only, no contributor IDs/positions/exact times. Retain restricted history; no automatic TTL extension.
+
+### reporting.comments
+
+Phase 2. **Fields:** id; public_alert_id:uuid FK alerting.public_alerts.id; author_user_id:uuid FK identity.users.id; body:text; moderation_status:text=pending; revision:integer=1; C; U.
+
+**Integrity and indexes:** body1–1000; status pending/approved/hidden/rejected; edits return to pending; links/coordinates/landmark trails rejected/reviewed; index(public_alert_id,created_at,id) WHERE moderation_status=approved.
+
+**Access and retention:** Public only approved comments on active public alert, pseudonym subject to review; no staff/internal ids. Moderation retains necessary restricted evidence per approved policy.
+
+### reporting.moderation_cases
+
+Phase 1. **Fields:** id; comment_id:uuid? FK reporting.comments.id; media_id:uuid? FK reporting.report_media.id; report_id:uuid? FK reporting.reports.id; reporter_user_id:uuid? FK identity.users.id; reviewer_user_id:uuid? FK identity.users.id; reason_code:text; status:text=open; resolution_code:text?; revision:bigint=1; C; U.
+
+**Integrity and indexes:** Exactly one target non-null; status open/in_review/resolved; resolved needs reviewer/resolution; partial uniqueness(target,reporter_user_id,reason_code) per target for open duplicate abuse reports. Index(status,created_at,id). Resolution audited.
+
+**Access and retention:** Phase1 report/media investigation assignments; comment target added Phase2. An assigned open/in_review case with reviewer_user_id equal to the token-derived actor and matching report/media is required for sensitive investigation; report/media owner links are checked. Assignment/reassignment requires report.review or moderation.review through an audited operation; users cannot self-assign. Abuse API never returns other reporters. Retention per approved review policy.
+
+### alerting.expiration_policies
+
+Phase 1. **Fields:** id; species_id:uuid? FK ref.species.id; danger_code:text? FK ref.risk_levels.code; version:integer; ttl_seconds:integer; status:text=draft; approved_by:uuid? FK identity.users.id; approved_at:timestamptz?; C.
+
+**Integrity and indexes:** UNIQUE NULLS NOT DISTINCT(species_id,danger_code,version); partial UNIQUE NULLS NOT DISTINCT(species_id,danger_code) WHERE status=active; ttl>0 with approved bounds. Status draft/active/retired; activation requires approval.
+
+**Access and retention:** Staff configuration; per-alert selected version frozen. Candidate 2–4h not seeded until review.
+
+### alerting.public_alerts
+
+Phase 1. **Fields:** id; report_id:uuid UNIQUE FK reporting.reports.id; public_area_id:uuid FK ref.public_areas.id; species_id:uuid? FK ref.species.id; danger_code:text FK ref.risk_levels.code; expiration_policy_id:uuid FK alerting.expiration_policies.id; headline:text; safe_summary:text; verification_state:text=unverified; status:text=active; observed_window_start:timestamptz; observed_window_end:timestamptz; published_at:timestamptz=now(); expires_at:timestamptz; revision:bigint=1; C; U.
+
+**Integrity and indexes:** status active/resolved/expired/withdrawn; verification unverified/verified/disputed; window_start<window_end, expires>published at initial release; exact observation expiry checked in transaction. Current and historical protected veto, approved evidence/public area, policy expiry and safe copy required. Index(status,expires_at), (published_at,id), (public_area_id).
+
+**Access and retention:** Public filtered owner-context view/function only. Internal report_id absent. Area center/radius comes from curated version, no independently computed per-report location. Expired history stays restricted.
+
+### alerting.notifications
+
+Phase 2. **Fields:** id; recipient_user_id:uuid? FK identity.users.id; visitor_session_id:uuid? FK identity.visitor_sessions.id; public_alert_id:uuid? FK alerting.public_alerts.id; channel:text; title:text; body:text; status:text=pending; delivery_key:uuid UNIQUE; sent_at:timestamptz?; read_at:timestamptz?; provider_message_id:text?; C.
+
+**Integrity and indexes:** Exactly one recipient; channel in_app/push/email, status pending/sent/failed/read; read implies in_app; visitors in_app only initially. index(recipient_user_id,created_at,id); analogous visitor index; partial unread and pending indexes.
+
+**Access and retention:** Only recipient sees own safe content; worker operation claims delivery idempotently. 180-day proposed retention.
+
+### alerting.subscriptions
+
+Phase 2. **Fields:** id; user_id:uuid? FK identity.users.id; visitor_session_id:uuid? FK identity.visitor_sessions.id; operator_id:uuid? FK tourism.operators.id; public_area_id:uuid FK ref.public_areas.id; consent_version:text; expires_at:timestamptz?; C.
+
+**Integrity and indexes:** Exactly one owner; partial UNIQUE(owner,public_area_id) per owner kind; indexes public_area_id and each owner. User feature Phase2, visitor/operator FKs attached in Phase3.
+
+**Access and retention:** Chosen public area, not raw home GPS; operator membership checked; revoke/delete on consent withdrawal. Foreground proximity may use transient device coordinates without persistence.
+
+### alerting.corridor_warning_instances
+
+Phase 2. **Fields:** id; corridor_rule_id:uuid FK ref.corridor_rules.id; starts_at:timestamptz; expires_at:timestamptz; status:text=active; revision:bigint=1.
+
+**Integrity and indexes:** UNIQUE(corridor_rule_id,starts_at); expiry>start; active/deactivated/expired; index(status,expires_at).
+
+**Access and retention:** Public-safe area/rule advisory projection; no live animal movement route.
+
+### alerting.event_outbox
+
+Phase 2. **Fields:** id; event_type:text; event_version:integer; audience:text; resource_id:uuid; resource_revision:bigint; stream_key:text; payload:jsonb; occurred_at:timestamptz=now(); delivered_at:timestamptz?; attempts:integer=0.
+
+**Integrity and indexes:** Unique(event_type,resource_id,resource_revision,audience,stream_key); version>0, attempts>=0; payload validated against exact registered schema; partial index(occurred_at,id) WHERE delivered_at IS NULL. resource_id is polymorphic delivery reference, not FK; publication operation verifies resource and never grants access by id alone.
+
+**Access and retention:** Worker only; public-safe payload or minimal private references, never GPS/EXIF/hash. Per-instance consumers/replay tracking required before scale, durable audience-safe cursor; proposed replay24h.
+
+### audit.audit_log
+
+Phase 1. **Fields:** id:bigint IDENTITY PK; occurred_at:timestamptz=now(); actor_user_id:uuid?; actor_session_id:uuid?; action:text; entity_schema:text; entity_table:text; entity_id:uuid?; request_id:uuid; reason_code:text?; outcome:text; details:jsonb.
+
+**Integrity and indexes:** Logical actor/entity identifiers intentionally no FK so history survives permitted deletion. action3–80; details allowlisted object, recursive secret/location rejection. index(occurred_at,id), (entity_schema,entity_table,entity_id), (actor_user_id,occurred_at), (action,occurred_at).
+
+**Access and retention:** Narrow append-only definer; sensitive read succeeds only after audit commit. No public SELECT; audit.read scoped staff. >=24months proposed; owner/DBA is separate threat boundary.
+
+### tourism.operators
+
+Phase 3. **Fields:** id; public_code:text UNIQUE; name:text; description:text?; status:text=pending; public_contact:text?; C; U.
+
+**Integrity and indexes:** status pending/verified/suspended/retired; publication only after current verification; unique public code; index(status).
+
+**Access and retention:** Public verified projection; evidence not public, no staff privileges from verification.
+
+### tourism.operator_verifications
+
+Phase 3. **Fields:** id; operator_id:uuid FK tourism.operators.id; reviewer_id:uuid FK identity.users.id; outcome:text; evidence_key:text?; expires_at:timestamptz?; C.
+
+**Integrity and indexes:** Outcome approved/rejected/suspended; evidence in private store; expiry>creation when present; index(operator_id,created_at,id); append-only.
+
+**Access and retention:** operator.verify staff; audited; retention/evidence policy approved before Phase3.
+
+### tourism.operator_memberships
+
+Phase 3. **Fields:** operator_id:uuid PK/FK tourism.operators.id; user_id:uuid PK/FK identity.users.id; member_role:text; revoked_at:timestamptz?; C.
+
+**Integrity and indexes:** Composite PK; member_role manager/member; index(user_id); membership changes audited; staff cannot be gained via operator membership.
+
+**Access and retention:** Scoped operator subscription management, no privileged database inheritance.
+
+### tourism.qr_access_points
+
+Phase 3. **Fields:** id; public_code:text UNIQUE; operator_id:uuid? FK tourism.operators.id; public_area_id:uuid FK ref.public_areas.id; label:text; status:text=active; C.
+
+**Integrity and indexes:** Public code random >=128bits; active/retired; code not credential; index(status).
+
+**Access and retention:** Public safe identifiers/landing data only. Physical placement approval; no precise sensitive landmarks.
+
+### emergency.assistance_requests
+
+Phase 3. **Fields:** id; requester_user_id:uuid? FK identity.users.id; visitor_session_id:uuid? FK identity.visitor_sessions.id; public_ref:uuid UNIQUE; status:text=requested; contact_callback:text; category:text; idempotency_key:uuid; C; U.
+
+**Integrity and indexes:** Exactly one requester; state requested/transmission_pending/transmitted/acknowledged/dispatch_confirmed/resolved/cancelled/failed; per-requester idempotency unique indexes. State proof transitions checked via history, not arbitrary PATCH. index(status,created_at,id).
+
+**Access and retention:** Requester safe receipt; authorized response staff. Callback personal data; approved emergency retention only; not a wildlife report.
+
+### sensitive.emergency_locations
+
+Phase 3. **Fields:** request_id:uuid PK/FK emergency.assistance_requests.id; position:geography(Point,4326); accuracy_meters:numeric(6,1)?; retention_until:timestamptz; C.
+
+**Integrity and indexes:** Request FK CASCADE by approved cleanup; valid point; accuracy0–10000; retention>creation.
+
+**Access and retention:** Optional consented responder location; no public/event coordinates; emergency.read_location with request scope/reason/audit; policy before integration.
+
+### emergency.transmission_attempts
+
+Phase 3. **Fields:** id; request_id:uuid FK emergency.assistance_requests.id; provider_code:text; attempt:integer; provider_idempotency_key:uuid; status:text=pending; provider_reference:text?; acknowledged_at:timestamptz?; C.
+
+**Integrity and indexes:** UNIQUE(request_id,provider_code,attempt); attempt>0; status pending/transmitted/acknowledged/failed; provider idempotency key stable for same intended transmission, retries do not create duplicate requests. index(request_id,created_at,id).
+
+**Access and retention:** Worker integration only; acknowledgements require authenticated proof, not network-send success; no invented provider connection.
+
+### emergency.dispatches
+
+Phase 3. **Fields:** id; request_id:uuid FK emergency.assistance_requests.id; assigned_user_id:uuid? FK identity.users.id; status:text=proposed; confirmed_at:timestamptz?; confirmed_by:uuid? FK identity.users.id; provider_reference:text?; revision:bigint=1; C; U.
+
+**Integrity and indexes:** status proposed/confirmed/en_route/arrived/completed/cancelled; confirmed states need time and authorized manual confirmer or authenticated provider reference; assignment checked for dispatch permission. index(request_id,created_at,id), (assigned_user_id,status).
+
+**Access and retention:** Staff only; requester sees attributed status, never staff identity/internal assignment; no automatic dispatch from a report.
+
+### emergency.status_history
+
+Phase 3. **Fields:** id; request_id:uuid FK emergency.assistance_requests.id; dispatch_id:uuid? FK emergency.dispatches.id; from_status:text?; to_status:text; actor_user_id:uuid? FK identity.users.id; evidence_kind:text; evidence_reference:text?; C.
+
+**Integrity and indexes:** Append-only; dispatch belongs to request when set; evidence_kind user/system/provider/staff; legal transition graph; ack/dispatch needs evidence; index(request_id,created_at,id).
+
+**Access and retention:** Audit-linked restricted history; requester projection strips operational identifiers. Retention F11 approval.
+
+## State and policy operations
+
+Reports: submitted → under_review → verified/rejected → closed; direct submitted→rejected is permitted for processing failure. Reopen requires a new reviewed history transition and revision, never editing past history. Publication status is separate; a verified report can remain withheld. Expired alerts never automatically become active due to votes or edits. Feedback updates append history while superseding the current vote atomically. Comments edited after approval return to pending.
+
+Expiration resolution: exact species+danger → species-only → danger-only → global fallback; activation rejects conflicting active policies at the same specificity. Lifetime derives from approved observation time and selected ttl_seconds, not upload time. No applicable policy means no publication. An already elapsed window yields not_published_historical, with no invalid expires_at<=published_at row.
+
+Media is admitted for a scoped own report; immutable original hash and extraction result do not prove capture authenticity. Reviewer approval cannot override protected-zone veto. A report must have at least one approved media derivative before Phase 1 publication under proposed F02; ingest itself can precede upload. Failed storage/database coordination uses orphan cleanup, never a long transaction holding network uploads.
+
+## Permission and access-surface matrix
+
+| Capability | Approved operation type (proposal) | Restrictions |
 | --- | --- | --- |
-| `confirmed` | `verified` | `verification_state = 'verified'` when an alert exists |
-| `disputed` | `under_review` | `verification_state = 'disputed'` |
-| `needs_more_evidence` | `under_review` | unchanged |
-| `rejected` | `rejected` | status `withdrawn`, report `publication_outcome = 'withdrawn'` |
-
-Risk changes travel in the same function arguments and the same transaction, and only when `outcome = 'confirmed'` or the caller also passes an explicit risk override. The audit row records previous and new `risk_code` inside `details` (codes only, no coordinates).
-
----
-
-## alerting.public_alerts
-
-The public location record. `report_id` is internal and is excluded from the public view grant via column privileges.
-
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `report_id` | `uuid` | no | | Unique, FK → `reporting.reports(id)` `ON DELETE RESTRICT` |
-| `species_id` | `uuid` | yes | | FK → `ref.species(id)` `ON DELETE RESTRICT` |
-| `risk_code` | `text` | no | | FK → `ref.risk_levels(code)` |
-| `zone_id` | `uuid` | yes | | FK → `ref.geographic_zones(id)`. Corridor or buffer used in the headline. |
-| `public_position` | `geography(Point, 4326)` | no | | Grid-cell center |
-| `precision_meters` | `integer` | no | | |
-| `headline` | `text` | no | | Generated by the function |
-| `summary` | `text` | no | | Reporter summary after the coordinate-text check |
-| `status` | `text` | no | `'active'` | `active`, `resolved`, `expired`, `withdrawn` |
-| `verification_state` | `text` | no | `'unverified'` | `unverified`, `verified`, `disputed` |
-| `observed_at` | `timestamptz` | no | | Copied from the report so the public view need not join `reporting.reports` |
-| `starts_at` | `timestamptz` | no | `now()` | |
-| `expires_at` | `timestamptz` | no | | Function sets `observed_at + interval '12 hours'` unless staff pass a shorter window |
-| `published_at` | `timestamptz` | no | `now()` | |
-| `created_at` | `timestamptz` | no | `now()` | |
-| `updated_at` | `timestamptz` | no | `now()` | |
-
-Checks:
-
-- `precision_meters >= 500 AND precision_meters <= 20000`
-- `status IN ('active', 'resolved', 'expired', 'withdrawn')`
-- `verification_state IN ('unverified', 'verified', 'disputed')`
-- `expires_at > starts_at`
-- `char_length(headline) BETWEEN 1 AND 180`
-- `char_length(summary) BETWEEN 1 AND 2000`
-
-Trigger BEFORE INSERT: parent report has no `suppress` zone hit, `visibility = 'public_candidate'`, and `publication_outcome` is `pending` or `published`.
-
-Indexes:
-
-- GiST `(public_position)`
-- unique `(report_id)`
-- btree `(status, expires_at)`
-- btree `(published_at DESC, id DESC)`
-
----
-
-## alerting.notifications
-
-Delivery record and in-app inbox. No geography column.
-
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `uuid` | no | `gen_random_uuid()` | PK |
-| `recipient_user_id` | `uuid` | no | | FK → `identity.users(id)` `ON DELETE CASCADE` |
-| `public_alert_id` | `uuid` | yes | | FK → `alerting.public_alerts(id)` `ON DELETE RESTRICT` |
-| `channel` | `text` | no | | `in_app`, `push`, `email` |
-| `title` | `text` | no | | |
-| `body` | `text` | no | | Composed from headline and zone name |
-| `status` | `text` | no | `'pending'` | `pending`, `sent`, `failed`, `read` |
-| `created_at` | `timestamptz` | no | `now()` | |
-| `sent_at` | `timestamptz` | yes | | |
-| `read_at` | `timestamptz` | yes | | |
-| `provider_message_id` | `text` | yes | | Provider id for push or email. Not a JSON payload. |
-
-Checks:
-
-- `channel IN ('in_app', 'push', 'email')`
-- `status IN ('pending', 'sent', 'failed', 'read')`
-- `char_length(title) BETWEEN 1 AND 180`
-- `char_length(body) BETWEEN 1 AND 1000`
-- `read_at IS NULL OR channel = 'in_app'`
-
-Indexes:
-
-- btree `(recipient_user_id, created_at DESC)`
-- partial btree `(recipient_user_id, created_at DESC) WHERE channel = 'in_app' AND read_at IS NULL`
-- btree `(status, created_at) WHERE status = 'pending'`
-
-Fan-out runs after the submit transaction commits, in a worker that reads new active alerts and preference rows. Putting thousands of notification inserts in the user-facing request is unnecessary at launch and can be moved without a schema change because the alert row is already committed. The worker's inserts are their own short transactions per recipient batch.
-
-A followed verified guide does not get a separate feed table. The worker may also notify followers when `source_code = 'verified_guide'` and an alert was published. Followers who muted the species or disabled nearby alerts are skipped. Follower notifications still contain only the public headline.
-
----
-
-## audit.audit_log
-
-Append-only. Primary key is `bigint` because the log is local, ordered, and high volume relative to other tables.
-
-| Column | Type | Null | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `id` | `bigint` | no | identity | PK, `GENERATED ALWAYS AS IDENTITY` |
-| `occurred_at` | `timestamptz` | no | `now()` | |
-| `actor_user_id` | `uuid` | yes | | Logical id. No foreign key, so history survives user changes. |
-| `actor_session_id` | `uuid` | yes | | |
-| `action` | `text` | no | | Dot-separated verb, e.g. `location.read`, `report.submitted`, `role.granted`, `login.failed` |
-| `entity_schema` | `text` | no | | |
-| `entity_table` | `text` | no | | |
-| `entity_id` | `uuid` | yes | | |
-| `request_id` | `uuid` | yes | | From the HTTP middleware |
-| `client_ip` | `inet` | yes | | |
-| `details` | `jsonb` | no | `'{}'` | Object. Coordinate keys rejected by trigger. |
-
-Checks: `details` is a JSON object, `char_length(action) BETWEEN 3 AND 80`, `entity_schema` and `entity_table` match `^[a-z_]{1,40}$`.
-
-Indexes:
-
-- btree `(occurred_at DESC)`
-- btree `(entity_schema, entity_table, entity_id)`
-- btree `(actor_user_id, occurred_at DESC)`
-- btree `(action, occurred_at DESC)`
-
-Grants: `INSERT` via owner functions only. `UPDATE` and `DELETE` revoked from `wsn_app_public` and `wsn_app_staff`.
-
----
-
-## api views
-
-Views are `security_invoker`. Column lists are the entire public contract.
-
-### api.public_alerts_v
-
-From `alerting.public_alerts` joined to `ref.species`, `ref.risk_levels`, and `ref.geographic_zones` for names.
-
-Columns: `id`, `species_code`, `common_name`, `risk_code`, `risk_label`, `risk_rank`, `zone_name`, `headline`, `summary`, `status`, `verification_state`, `precision_meters`, `latitude`, `longitude`, `observed_at`, `starts_at`, `expires_at`, `published_at`, `confirmation_count`.
-
-`latitude` and `longitude` are `ST_Y` / `ST_X` of `public_position`. The view has no `report_id`, no `public_position` raw dump beyond those two numbers, and no join to `sensitive` or `reporting.reports`.
-
-`wsn_app_public` is granted `SELECT` on these columns of `alerting.public_alerts` and on the lookup name columns. It is not granted `SELECT (report_id)`.
-
-Filter in the query, not in the view: `status = 'active' AND expires_at > now()`, so staff can still read withdrawn alerts through a different function.
-
-### api.public_species_v
-
-`id`, `code`, `common_name`, `scientific_name`, `species_group`, `default_risk_code`, `description` where `is_active`.
-
-### api.public_safety_instructions_v
-
-Instruction columns plus species common name and risk label, where `is_active`.
-
-### api.public_emergency_contacts_v
-
-Contact columns where `is_public AND is_active`. Excludes nothing else; unlisted contacts are simply not in the view's WHERE clause, and the public role is not granted `SELECT` on the base table.
-
-### api.public_profiles_v
-
-`user_id`, `username`, `display_name`, `bio`, `locality`, `account_kind`, `organization`, avatar key and content type. Excludes `phone`, email, and password hash.
-
-### api.public_report_media_v
-
-Media columns for rows whose report has a row in `alerting.public_alerts` and whose `visibility = 'public'`. Returns `id`, `public_alert_id` (not `report_id`), `content_type`, `width_px`, `height_px`. `storage_key` is not public; the API issues a short-lived URL server-side after checking the view. If object storage is public-read by key, keys must be unguessable. Prefer private buckets.
-
----
-
-## api functions
-
-All are `SECURITY DEFINER`, owned by `wsn_owner`, with a pinned `search_path`. Each writes one audit row unless noted.
-
-| Function | Grant | Effect |
-| --- | --- | --- |
-| `api.register_user(email, username, password_hash, display_name, account_kind)` | public | Inserts user, profile, default preferences. Hash is produced in Node or in the function; plaintext password is not a column. |
-| `api.authenticate(email, password)` | public | Preferred: compares the hash inside the function, inserts `auth_sessions`, returns user id, username, session id, and the refresh token once. |
-| `api.revoke_session(session_id)` | public | Revokes if the actor owns the session. |
-| `api.submit_report(...)` | public | Arguments: actor, idempotency key, species id or note, kind, observed_at, animal_count, activity, summary, longitude, latitude, accuracy. Sets source from roles (`verified_guide` else `community`). Rejects restricted kinds. Writes location, hits, and maybe a public alert. Returns report id, publication outcome, and public alert id when published. Does not return the raw point. |
-| `api.attach_report_media(...)` | public | Reporter-owned public-candidate reports, or staff for restricted. Requires `exif_stripped`. |
-| `api.confirm_report(report_id)` | public | Inserts a confirmation on a public-candidate report. |
-| `api.update_own_profile(...)` | public | Profile fields including phone and avatar metadata. |
-| `api.update_notification_preferences(...)` | public | Preferences and mute set. |
-| `api.follow_user(followee_id)` / `api.unfollow_user` | public | |
-| `api.read_report_location(report_id)` | staff | Returns longitude, latitude, accuracy. Requires `report.read_sensitive_location`. Audits `location.read`. |
-| `api.list_restricted_reports(...)` | staff | Headers only, for `report.read_restricted`. Location is a separate call. |
-| `api.list_report_zone_hits(report_id)` | staff | |
-| `api.verify_report(...)` | staff | Requires `report.verify`. |
-| `api.withdraw_alert(alert_id)` | staff | Requires `alert.withdraw`. |
-| `api.publish_alert(report_id)` | staff | Requires `alert.publish_manual`. Recomputes snap. Refuses suppress and restricted. Takes no coordinate. |
-| `api.grant_role` / `api.revoke_role` | staff | Requires `user.grant_role`. |
-| `api.read_audit(...)` | staff | Requires `audit.read`. |
-
-`api.submit_report` assigns `source_code` itself:
-
-- caller has active `ranger` or `wildlife_authority` → the staff function `api.submit_staff_report` must be used instead, and it can set `ranger` or `authority` and `restricted`
-- caller has active `verified_guide` and uses the public function → `verified_guide`
-- otherwise → `community`
-
-Sensor callers use `api.submit_sensor_report`, granted later to a dedicated `wsn_ingest` role, not to `wsn_app_public`. Same body as submit, `source_code` forced to `sensor`, reporter forced null. That role is not created in the first migration. The function can be added with the first sensor. The table shape does not change.
-
-Staff report function arguments include `visibility`. The check constraint still forces snare and fence breach to `restricted`. The function refuses `visibility = 'public_candidate'` for those kinds before the insert, so the error is clear.
-
----
-
-## Access summary by role
-
-| Relation | Public role | Staff role | Owner |
-| --- | --- | --- | --- |
-| `sensitive.report_locations` | no privilege | no privilege | full, plus the audited function |
-| `reporting.reports` restricted rows | no direct select | via list function | full |
-| `alerting.public_alerts` except `report_id` | select through view | select through view and staff functions | full |
-| `alerting.public_alerts.report_id` | no select | via staff functions | full |
-| `identity.users.password_hash` | no select | no select | full |
-| `identity.auth_sessions.token_hash` | no select | no select | full |
-| `audit.audit_log` | no select, no update, no delete | select via `api.read_audit` if permission holds | insert via functions, no update from app roles |
-| `ref.emergency_contacts` where `is_public` is false | no select | via staff contact function | full |
-
----
-
-## Shared trigger functions
-
-| Function | Use |
-| --- | --- |
-| `ref.touch_updated_at()` | BEFORE UPDATE, sets `updated_at = now()` |
-| `alerting.reject_unsafe_public_alert()` | Blocks insert of an alert for a suppressed, restricted, or park-hitting report |
-| `audit.reject_coordinates_in_details()` | Blocks coordinate keys in `details` |
-| `reporting.reject_unstripped_or_leaked_media()` | Requires EXIF stripped and restricted media on restricted reports |
-
----
-
-## Reference seed (first migration, after DDL)
-
-Risk levels, zone types, data sources, roles, permissions, role_permissions, and a short species list. Geographic zones, safety instructions, and emergency contacts are data migrations with a named source, reviewed separately, because a wrong park boundary changes who gets alerted and what stays suppressed.
+| Anonymous/public read | Active alert, public area/corridor/guide/contact/operator projection | No base grants, exact points, historical feed or internal report/staff ids |
+| Authenticated self-service | Own submission/profile/preferences/session/feedback/comment operations | Actor from live token; no caller actor id |
+| report.review / report.verify | Staff report review/official verification | Current permission and scoped report; no GPS in list |
+| report.read_sensitive_location / report.read_media_evidence | Explicit investigative read | Staff SQL role, actor permission, scope, reason and successful audit commit |
+| moderation.review | Resolve comments/media/abuse cases | Edited comments pending; no privileged evidence by default |
+| zone.manage / corridor.manage / safety.approve | Versioned reviewed policy/content publication | Qualified reviewer and immutable versions; no automatic park override |
+| user.manage / user.grant_role | Account administration / explicit grants | Separate capabilities; not a blanket GPS grant |
+| operator.verify | Operator review | No staff role conferred to operator members |
+| emergency.dispatch / emergency.read_location | Dispatch workflow / consented response location | Separate permissions and scopes; confirmed state requires proof |
+| audit.read | Scoped audit query | No secrets/coordinates in payload; audited access/export |
+| worker capabilities | Expire alerts, process media, claim outbox, deliver notifications | Explicit function identities; no arbitrary user impersonation |
+
+api views are filtered owner-context projections, not security_invoker views over publicly granted base columns. Nearby reads and signed-media resolution use bounded functions. Every function signature and execution owner must be enumerated in the approved migration manifest; this document does not authorize blanket EXECUTE. Sequence access belongs only to execution owners that insert identity-numbered rows. See ADR 001/004.
+
+## Baseline and implementation gates
+
+Legacy users retain is_active/is_email_verified until approved reconciliation. Nullable target status is transitional and not an invented mapping; unclassified legacy accounts cannot authenticate under the proposal. ref.touch_updated_at replaces the existing identity trigger only after behavior comparison and adoption. No fabricated historical timestamps, ledger rows, public polygons, species expiry values or qualified-review records.
+
+[ADR 007](decisions/007-migration-adoption.md) controls adoption. [Roadmap](../product/implementation-roadmap.md) controls phase ordering. Future sensor contributions, offline queued report resubmission, push-device registration, external dispatch integrations and legal holds require their approved follow-up details before implementation. Tables above model scope without claiming those integrations exist.

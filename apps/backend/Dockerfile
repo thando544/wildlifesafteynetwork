@@ -1,15 +1,18 @@
-FROM node:24-alpine
-
+FROM node:24-alpine AS build
 WORKDIR /app
-
 COPY package*.json ./
-
 RUN npm ci
+COPY tsconfig.json ./
+COPY scripts/clean.mjs ./scripts/clean.mjs
+COPY src ./src
+RUN npm run build
 
-COPY . .
-
-ENV NODE_ENV=development
-
+FROM node:24-alpine AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY --from=build /app/dist ./dist
+USER node
 EXPOSE 3001
-
-CMD ["npm", "run", "dev"]
+CMD ["node", "dist/server.js"]

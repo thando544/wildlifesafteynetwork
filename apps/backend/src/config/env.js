@@ -4,7 +4,7 @@ dotenv.config();
 
 const errors = [];
 
-// Application configuration
+
 const rawPort = process.env.PORT;
 
 if (!rawPort) {
@@ -47,7 +47,7 @@ if (errors.length > 0) {
 }
 
 export const config = Object.freeze({
-  port,
+  localhost: host === "127.0.0.1",
   host,
   nodeEnv,
 

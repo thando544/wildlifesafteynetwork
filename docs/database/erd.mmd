@@ -1,152 +1,196 @@
-%% Wildlife Safety Network — logical ER diagram
-%% Schema prefixes are part of the name because Mermaid entity names cannot contain dots.
-%% Views and SECURITY DEFINER functions live in the api schema and are not entities.
-%% sensitive_report_locations is the only table that stores an exact GPS point.
-%% audit.audit_log is append-only and has no foreign keys, so it is omitted here
-%% rather than drawn as a false relationship. See schema.md.
-
+%% Milestone 002.1 PROPOSED logical design; no new tables implemented.
+%% Nullable FK: zero or one parent. Children: zero to many unless UNIQUE/sole PK FK.
+%% A required child at lifecycle commit is enforced by use case, not parent FK alone.
+%% Audit actors/outbox resource IDs intentionally have no FK edges.
+%% See schema.md for full columns, phase boundaries and composite constraints.
 erDiagram
-  ref_risk_levels ||--o{ ref_species : "default risk"
-  ref_risk_levels ||--o{ ref_safety_instructions : "optional risk"
-  ref_risk_levels ||--o{ reporting_reports : "assigned risk"
-  ref_risk_levels ||--o{ alerting_public_alerts : "shown risk"
-  ref_risk_levels ||--o{ identity_notification_preferences : "minimum risk"
-
-  ref_zone_types ||--o{ ref_geographic_zones : classifies
-
-  ref_species ||--o{ reporting_reports : "optional subject"
-  ref_species ||--o{ ref_safety_instructions : "optional subject"
-  ref_species ||--o{ alerting_public_alerts : "optional subject"
-  ref_species ||--o{ identity_notification_species_mutes : muted_by
-
-  ref_data_sources ||--o{ reporting_reports : "ingested via"
-
-  ref_roles ||--o{ ref_role_permissions : grants
-  ref_permissions ||--o{ ref_role_permissions : "included in"
-  ref_roles ||--o{ identity_user_roles : "granted as"
-
-  ref_geographic_zones ||--o{ reporting_report_zone_hits : "matched at ingest"
-  ref_geographic_zones ||--o{ alerting_public_alerts : "named place"
-  ref_geographic_zones ||--o{ ref_emergency_contacts : "optional area"
-
-  identity_users ||--|| identity_user_profiles : has
-  identity_users ||--o{ identity_user_follows : follows
-  identity_users ||--o{ identity_user_follows : "followed by"
-  identity_users ||--o{ identity_user_roles : "holds history"
-  identity_users ||--o{ identity_auth_sessions : "refresh sessions"
-  identity_users ||--|| identity_notification_preferences : prefers
-  identity_users ||--o{ identity_notification_species_mutes : mutes
-  identity_users ||--o{ reporting_reports : files
-  identity_users ||--o{ reporting_confirmations : confirms
-  identity_users ||--o{ reporting_verifications : reviews
-  identity_users ||--o{ alerting_notifications : receives
-
-  reporting_reports ||--|| sensitive_report_locations : "exact point"
-  reporting_reports ||--o{ reporting_report_zone_hits : "zone decision"
-  reporting_reports ||--o{ reporting_report_media : photographs
-  reporting_reports ||--o{ reporting_confirmations : "community confirms"
-  reporting_reports ||--o{ reporting_verifications : "official reviews"
-  reporting_reports ||--o| alerting_public_alerts : "publishes at most one"
-
-  alerting_public_alerts ||--o{ alerting_notifications : "notifies from"
+  alerting_expiration_policies ||--o{ alerting_public_alerts : "expiration_policy_id"
+  alerting_public_alerts |o--o{ alerting_notifications : "public_alert_id"
+  alerting_public_alerts ||--o{ reporting_comments : "public_alert_id"
+  alerting_public_alerts ||--o{ reporting_community_verifications : "public_alert_id"
+  emergency_assistance_requests ||--o{ emergency_dispatches : "request_id"
+  emergency_assistance_requests ||--o{ emergency_status_history : "request_id"
+  emergency_assistance_requests ||--o{ emergency_transmission_attempts : "request_id"
+  emergency_assistance_requests ||--o| sensitive_emergency_locations : "request_id"
+  emergency_dispatches |o--o{ emergency_status_history : "dispatch_id"
+  identity_auth_sessions ||--o{ identity_access_tokens : "session_id"
+  identity_auth_sessions ||--o{ identity_refresh_tokens : "session_id"
+  identity_users |o--o{ alerting_expiration_policies : "approved_by"
+  identity_users |o--o{ alerting_notifications : "recipient_user_id"
+  identity_users |o--o{ alerting_subscriptions : "user_id"
+  identity_users |o--o{ emergency_assistance_requests : "requester_user_id"
+  identity_users |o--o{ emergency_dispatches : "assigned_user_id"
+  identity_users |o--o{ emergency_dispatches : "confirmed_by"
+  identity_users |o--o{ emergency_status_history : "actor_user_id"
+  identity_users ||--o{ identity_account_tokens : "user_id"
+  identity_users ||--o{ identity_auth_sessions : "user_id"
+  identity_users ||--o| identity_notification_preferences : "user_id"
+  identity_users ||--o{ identity_notification_species_mutes : "user_id"
+  identity_users ||--o{ identity_user_follows : "followee_id"
+  identity_users ||--o{ identity_user_follows : "follower_id"
+  identity_users ||--o| identity_user_profiles : "user_id"
+  identity_users |o--o{ identity_user_roles : "granted_by"
+  identity_users |o--o{ identity_user_roles : "revoked_by"
+  identity_users ||--o{ identity_user_roles : "user_id"
+  identity_users |o--o{ ref_corridor_rules : "approved_by"
+  identity_users |o--o{ ref_public_areas : "approved_by"
+  identity_users |o--o{ ref_safety_instruction_versions : "reviewer_id"
+  identity_users |o--o{ ref_zone_policy_versions : "approved_by"
+  identity_users ||--o{ reporting_comments : "author_user_id"
+  identity_users ||--o{ reporting_community_verifications : "user_id"
+  identity_users |o--o{ reporting_moderation_cases : "reporter_user_id"
+  identity_users |o--o{ reporting_moderation_cases : "reviewer_user_id"
+  identity_users |o--o{ reporting_reports : "reporter_user_id"
+  identity_users |o--o{ reporting_status_history : "actor_user_id"
+  identity_users ||--o{ reporting_verifications : "verifier_user_id"
+  identity_users ||--o{ tourism_operator_memberships : "user_id"
+  identity_users ||--o{ tourism_operator_verifications : "reviewer_id"
+  identity_visitor_sessions |o--o{ alerting_notifications : "visitor_session_id"
+  identity_visitor_sessions |o--o{ alerting_subscriptions : "visitor_session_id"
+  identity_visitor_sessions |o--o{ emergency_assistance_requests : "visitor_session_id"
+  ref_corridor_rules ||--o{ alerting_corridor_warning_instances : "corridor_rule_id"
+  ref_data_sources ||--o{ reporting_reports : "source_code"
+  ref_geographic_zones |o--o{ ref_emergency_contacts : "zone_id"
+  ref_geographic_zones ||--o{ ref_zone_versions : "zone_id"
+  ref_permissions ||--o{ ref_role_permissions : "permission_code"
+  ref_public_areas ||--o{ alerting_public_alerts : "public_area_id"
+  ref_public_areas ||--o{ alerting_subscriptions : "public_area_id"
+  ref_public_areas ||--o{ ref_corridor_rules : "public_area_id"
+  ref_public_areas ||--o{ tourism_qr_access_points : "public_area_id"
+  ref_risk_levels |o--o{ alerting_expiration_policies : "danger_code"
+  ref_risk_levels ||--o{ alerting_public_alerts : "danger_code"
+  ref_risk_levels ||--o{ identity_notification_preferences : "minimum_risk_code"
+  ref_risk_levels ||--o{ ref_corridor_rules : "risk_code"
+  ref_risk_levels |o--o{ ref_safety_instructions : "risk_code"
+  ref_risk_levels ||--o{ ref_species : "default_risk_code"
+  ref_risk_levels ||--o{ reporting_reports : "assessed_danger_code"
+  ref_risk_levels |o--o{ reporting_reports : "reported_danger_code"
+  ref_risk_levels |o--o{ reporting_verifications : "assessed_danger_code"
+  ref_roles ||--o{ identity_user_roles : "role_code"
+  ref_roles ||--o{ ref_role_permissions : "role_code"
+  ref_safety_instruction_versions ||--o{ ref_safety_instruction_steps : "version_id"
+  ref_safety_instructions ||--o{ ref_safety_instruction_versions : "instruction_id"
+  ref_species |o--o{ alerting_expiration_policies : "species_id"
+  ref_species |o--o{ alerting_public_alerts : "species_id"
+  ref_species ||--o{ identity_notification_species_mutes : "species_id"
+  ref_species |o--o{ ref_safety_instructions : "species_id"
+  ref_species |o--o{ reporting_reports : "species_id"
+  ref_zone_policy_versions ||--o{ ref_zone_versions : "policy_id"
+  ref_zone_policy_versions ||--o{ reporting_location_checks : "policy_id"
+  ref_zone_policy_versions ||--o{ reporting_reports : "policy_id"
+  ref_zone_types ||--o{ ref_zone_versions : "zone_type_code"
+  ref_zone_versions ||--o{ ref_corridor_rules : "zone_version_id"
+  ref_zone_versions ||--o{ reporting_report_zone_hits : "zone_version_id"
+  reporting_comments |o--o{ reporting_moderation_cases : "comment_id"
+  reporting_report_media |o--o{ reporting_location_checks : "media_id"
+  reporting_report_media |o--o{ reporting_moderation_cases : "media_id"
+  reporting_report_media ||--o| sensitive_media_evidence : "media_id"
+  reporting_reports ||--o| alerting_public_alerts : "report_id"
+  reporting_reports ||--o{ reporting_location_checks : "report_id"
+  reporting_reports |o--o{ reporting_moderation_cases : "report_id"
+  reporting_reports ||--o{ reporting_report_media : "report_id"
+  reporting_reports ||--o{ reporting_report_zone_hits : "report_id"
+  reporting_reports ||--o{ reporting_status_history : "report_id"
+  reporting_reports ||--o{ reporting_verifications : "report_id"
+  reporting_reports ||--o| sensitive_report_locations : "report_id"
+  tourism_operators |o--o{ alerting_subscriptions : "operator_id"
+  tourism_operators ||--o{ tourism_operator_memberships : "operator_id"
+  tourism_operators ||--o{ tourism_operator_verifications : "operator_id"
+  tourism_operators |o--o{ tourism_qr_access_points : "operator_id"
+  tourism_qr_access_points |o--o{ identity_visitor_sessions : "qr_access_point_id"
 
   ref_risk_levels {
     text code PK
-    smallint rank UK
-    text label
-    text public_summary
-    boolean is_active
   }
 
   ref_zone_types {
     text code PK
-    text alert_policy
-    int default_precision_meters
   }
 
   ref_species {
     uuid id PK
-    text code UK
-    text common_name UK
-    text species_group
     text default_risk_code FK
-    boolean is_active
   }
 
   ref_data_sources {
     text code PK
-    boolean is_automated
-    smallint trust_rank
   }
 
   ref_roles {
     text code PK
-    boolean is_staff
   }
 
   ref_permissions {
     text code PK
-    text description
   }
 
   ref_role_permissions {
-    text role_code PK_FK
-    text permission_code PK_FK
+    text role_code PK, FK
+    text permission_code PK, FK
   }
 
   ref_geographic_zones {
     uuid id PK
-    text name
+  }
+
+  ref_zone_policy_versions {
+    uuid id PK
+    uuid approved_by FK
+  }
+
+  ref_zone_versions {
+    uuid id PK
+    uuid zone_id FK
+    uuid policy_id FK
     text zone_type_code FK
-    geography boundary
-    boolean is_active
-    text source_note
+  }
+
+  ref_public_areas {
+    uuid id PK
+    uuid approved_by FK
+  }
+
+  ref_corridor_rules {
+    uuid id PK
+    uuid zone_version_id FK
+    uuid public_area_id FK
+    text risk_code FK
+    uuid approved_by FK
   }
 
   ref_safety_instructions {
     uuid id PK
     uuid species_id FK
     text risk_code FK
-    text activity_context
-    text title
-    text body
-    boolean is_active
+  }
+
+  ref_safety_instruction_versions {
+    uuid id PK
+    uuid instruction_id FK
+    uuid reviewer_id FK
+  }
+
+  ref_safety_instruction_steps {
+    uuid version_id PK, FK
+    smallint ordinal PK
   }
 
   ref_emergency_contacts {
     uuid id PK
-    text name
-    text organization
-    text phone
     uuid zone_id FK
-    text contact_kind
-    boolean is_public
-    boolean is_active
   }
 
   identity_users {
     uuid id PK
-    citext email UK
-    citext username UK
-    text password_hash
-    text status
-    timestamptz email_verified_at
-    timestamptz last_login_at
   }
 
   identity_user_profiles {
-    uuid user_id PK_FK
-    text display_name
-    text locality
-    text account_kind
-    text phone
-    text avatar_storage_key
+    uuid user_id PK, FK
   }
 
   identity_user_follows {
-    uuid follower_id PK_FK
-    uuid followee_id PK_FK
-    timestamptz created_at
+    uuid follower_id PK, FK
+    uuid followee_id PK, FK
   }
 
   identity_user_roles {
@@ -154,117 +198,203 @@ erDiagram
     uuid user_id FK
     text role_code FK
     uuid granted_by FK
-    timestamptz revoked_at
+    uuid revoked_by FK
   }
 
   identity_auth_sessions {
     uuid id PK
     uuid user_id FK
-    text token_hash UK
-    timestamptz expires_at
-    timestamptz revoked_at
-    inet client_ip
+  }
+
+  identity_access_tokens {
+    uuid id PK
+    uuid session_id FK
+  }
+
+  identity_refresh_tokens {
+    uuid id PK
+    uuid session_id FK
+  }
+
+  identity_account_tokens {
+    uuid id PK
+    uuid user_id FK
   }
 
   identity_notification_preferences {
-    uuid user_id PK_FK
-    boolean nearby_alerts_enabled
-    int radius_meters
+    uuid user_id PK, FK
     text minimum_risk_code FK
-    boolean in_app_enabled
-    boolean push_enabled
-    boolean email_enabled
-    time quiet_hours_start
-    time quiet_hours_end
   }
 
   identity_notification_species_mutes {
-    uuid user_id PK_FK
-    uuid species_id PK_FK
+    uuid user_id PK, FK
+    uuid species_id PK, FK
+  }
+
+  identity_visitor_sessions {
+    uuid id PK
+    uuid qr_access_point_id FK
   }
 
   reporting_reports {
     uuid id PK
     uuid reporter_user_id FK
     uuid species_id FK
-    text species_note
-    text report_kind
+    text reported_danger_code FK
+    text assessed_danger_code FK
     text source_code FK
-    text visibility
-    text status
-    text risk_code FK
-    text publication_outcome
-    timestamptz observed_at
-    int animal_count
-    text activity_context
-    text summary
-    uuid idempotency_key
+    uuid policy_id FK
   }
 
   sensitive_report_locations {
-    uuid report_id PK_FK
-    geography position
-    numeric accuracy_meters
-    timestamptz recorded_at
+    uuid report_id PK, FK
   }
 
   reporting_report_zone_hits {
-    uuid report_id PK_FK
-    uuid zone_id PK_FK
-    text zone_type_code
-    text alert_policy
+    uuid report_id PK, FK
+    uuid zone_version_id PK, FK
   }
 
   reporting_report_media {
     uuid id PK
     uuid report_id FK
-    text storage_key UK
-    text content_type
-    int byte_size
-    text sha256
-    text visibility
-    boolean exif_stripped
   }
 
-  reporting_confirmations {
-    uuid report_id PK_FK
-    uuid user_id PK_FK
-    timestamptz created_at
+  sensitive_media_evidence {
+    uuid media_id PK, FK
+  }
+
+  reporting_location_checks {
+    uuid id PK
+    uuid report_id FK
+    uuid media_id FK
+    uuid policy_id FK
+  }
+
+  reporting_status_history {
+    uuid id PK
+    uuid report_id FK
+    uuid actor_user_id FK
   }
 
   reporting_verifications {
     uuid id PK
     uuid report_id FK
     uuid verifier_user_id FK
-    text outcome
-    text notes
-    timestamptz created_at
+    text assessed_danger_code FK
+  }
+
+  reporting_community_verifications {
+    uuid id PK
+    uuid public_alert_id FK
+    uuid user_id FK
+  }
+
+  reporting_comments {
+    uuid id PK
+    uuid public_alert_id FK
+    uuid author_user_id FK
+  }
+
+  reporting_moderation_cases {
+    uuid id PK
+    uuid comment_id FK
+    uuid media_id FK
+    uuid report_id FK
+    uuid reporter_user_id FK
+    uuid reviewer_user_id FK
+  }
+
+  alerting_expiration_policies {
+    uuid id PK
+    uuid species_id FK
+    text danger_code FK
+    uuid approved_by FK
   }
 
   alerting_public_alerts {
     uuid id PK
-    uuid report_id FK_UK
+    uuid report_id FK, UK
+    uuid public_area_id FK
     uuid species_id FK
-    text risk_code FK
-    uuid zone_id FK
-    geography public_position
-    int precision_meters
-    text headline
-    text status
-    text verification_state
-    timestamptz observed_at
-    timestamptz expires_at
-    timestamptz published_at
+    text danger_code FK
+    uuid expiration_policy_id FK
   }
 
   alerting_notifications {
     uuid id PK
     uuid recipient_user_id FK
+    uuid visitor_session_id FK
     uuid public_alert_id FK
-    text channel
-    text title
-    text body
-    text status
-    timestamptz read_at
-    text provider_message_id
+  }
+
+  alerting_subscriptions {
+    uuid id PK
+    uuid user_id FK
+    uuid visitor_session_id FK
+    uuid operator_id FK
+    uuid public_area_id FK
+  }
+
+  alerting_corridor_warning_instances {
+    uuid id PK
+    uuid corridor_rule_id FK
+  }
+
+  alerting_event_outbox {
+    uuid id PK
+  }
+
+  audit_audit_log {
+    bigint id PK
+  }
+
+  tourism_operators {
+    uuid id PK
+  }
+
+  tourism_operator_verifications {
+    uuid id PK
+    uuid operator_id FK
+    uuid reviewer_id FK
+  }
+
+  tourism_operator_memberships {
+    uuid operator_id PK, FK
+    uuid user_id PK, FK
+  }
+
+  tourism_qr_access_points {
+    uuid id PK
+    uuid operator_id FK
+    uuid public_area_id FK
+  }
+
+  emergency_assistance_requests {
+    uuid id PK
+    uuid requester_user_id FK
+    uuid visitor_session_id FK
+  }
+
+  sensitive_emergency_locations {
+    uuid request_id PK, FK
+  }
+
+  emergency_transmission_attempts {
+    uuid id PK
+    uuid request_id FK
+  }
+
+  emergency_dispatches {
+    uuid id PK
+    uuid request_id FK
+    uuid assigned_user_id FK
+    uuid confirmed_by FK
+  }
+
+  emergency_status_history {
+    uuid id PK
+    uuid request_id FK
+    uuid dispatch_id FK
+    uuid actor_user_id FK
   }
