@@ -4,7 +4,9 @@ Status: **Proposed**. This document connects database operations to [HTTP v1](..
 
 ## Layer ownership
 
-Versioned controllers and Zod request/response schemas belong to api/v1; shared identity/reporting/geospatial/media/alerting/safety/tourism/emergency use cases own policy; repositories call explicitly granted database operations. HTTP v2 can reuse use cases with distinct DTO mappings. Table names and column additions are never serialized automatically. Product module names do not require matching new PostgreSQL schemas.
+Versioned controllers and request schemas belong to a future API. Shared use cases own policy. Repositories may call only database operations that a restricted login is allowed to run. HTTP v2 can reuse those use cases with different response shapes. Table names are not serialized to clients. Product module names do not require matching PostgreSQL schemas.
+
+**D21 is Accepted.** The backend must not connect as a PostgreSQL superuser or database owner. Public and staff operations use separate, limited permissions. Clients never connect to PostgreSQL. Words such as "public pool" and "staff pool" in the table below describe that separation. They do not accept a role name, a grant list, a view, or a `SECURITY DEFINER` function. Those choices remain in Proposed ADR 001 and ADR 004. A security-invoker view does not protect rows when the caller can read the base table.
 
 ## Operation boundary
 
@@ -18,7 +20,9 @@ Versioned controllers and Zod request/response schemas belong to api/v1; shared 
 | Attach media | scoped upload grant then media operation | Object upload outside SQL transaction; ownership/immutable hash + processing state; orphan cleanup | MediaReceipt; no original key/EXIF |
 | Inspect original evidence / exact point | staff pool, permission+assigned case+reason | Buffer result; append audit and commit before releasing data | RestrictedLocation / RestrictedEvidence via HTTP only |
 | Official review/publication | staff operation, verified session | Lock report; verify expected revision; history + assessed danger + eligibility/public area/expiry + audit | StaffReport or PublicAlert; no raw DB row |
-| Community feedback/comments | public pool, verified session | Active public warning lookup, no self-vote, one active vote, pending moderation + audit metadata | Aggregate/receipt; no internal report id |
+| Community feedback | Verified account for writes | Active public warning lookup, no self-vote, one active vote | Aggregate/receipt; no internal report id |
+| [F03 comments](../product/requirements.md#f03--community-comments-and-moderation) | Controlled public reads and authenticated writes | Require eligible public parent. Check author on edits/deletion; validate each new or edited body before release. Flags create cases without changing visibility. No writes to sighting verification, publication or expiration. | Anonymous reads: `published` only. Author receipt: `CommentReceipt` |
+| Comment moderation | Separate staff access with explicit permission, enforced independently by database permissions under D21 | Commit action and audit (actor, timestamp, reason) together. Account ownership cannot authorise hide, remove or restore. | Restricted `ModerationCase` |
 | Expiry/fan-out | worker identity | Conditional expiry/notification deduplication; Phase2 outbox in same transaction | Current-state event projection |
 | Corridor/safety policy | authorized staff operations | Approval and immutable version activation + audit | Safe published advisory/version only |
 | Visitor/QR/operator | visitor auth and bounded operations | Scope cannot resolve to user staff permissions; operator changes require membership/review | PublicVisitor/PublicOperator |

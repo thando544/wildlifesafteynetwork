@@ -57,7 +57,7 @@ security_invoker with base grants as a confidentiality boundary; caller filters 
 
 ## Open questions
 
-F03 opaque token approval; F04 exact operation permissions and scoped investigation assignment; retain RLS as an optional separate review.
+ADR 002 opaque token approval; F04 exact operation permissions and scoped investigation assignment; retain RLS as an optional separate review.
 
 ## Approval requirements
 

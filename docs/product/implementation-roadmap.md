@@ -1,13 +1,13 @@
 # WSN implementation roadmap — proposed gates
 
-Status: **Proposed**, Milestone 002.1. No work below is authorized merely by appearing here. **F01 and F02 are Accepted.** F01 is community human-zone admission and the ranger exceptional workflow. F02 is labelled provisional publication and separate danger, verification, publication, and expiration fields. All ADRs remain Proposed. [F03–F13](requirements.md#founder-decision-queue), plus F02's unresolved thresholds and review rules, still precede implementation. Documentation is not an API and not deployed functionality.
+Status: **Proposed**, Milestone 002.1. No work below is authorized merely by appearing here. **F01, F02, F03 and D21 are Accepted.** F01 is community human-zone admission and the ranger exceptional workflow. F02 is labelled provisional publication and separate danger, verification, publication, and expiration fields. F03 covers Phase 2 comments and moderation. D21 is database privilege separation: the application must not connect as a superuser or database owner. All ADRs remain Proposed. [F04–F13](requirements.md#founder-decision-queue), F02's unresolved thresholds, and the still-unapproved role names and grants still precede implementation. Documentation is not an API and not deployed functionality.
 
 ## Foundation prerequisites (before Phase 1)
 
-1. Founder reviews ADR 001–008 and the still-open decisions F03–F09 and F12–F13, plus the unresolved F02 parameters and legacy mappings. F01 and the accepted part of F02 are not substitutes for those reviews. Assign wildlife-policy, security, and operations reviewers.
+1. Founder reviews ADR 001–008 and the still-open decisions F04–F09 and F12–F13, plus the unresolved F02 parameters and legacy mappings. F01 and the accepted part of F02 are not substitutes for those reviews. Assign wildlife-policy, security, and operations reviewers.
 2. Select an exact maintainable native ARM64 PostgreSQL17/PostGIS3.5 candidate, verify source/image provenance, back up and rehearse restore while preserving the original volume. No platform change and schema conversion in one blind step.
-3. Approve dedicated migration/owner/runtime identities and verified baseline fingerprint. Build and test separate empty and legacy adoption paths. No fabricated historical ledger or boolean mappings.
-4. Implement controlled migrations only after separate execution authorization. Tests must reject partial/mismatched legacy state, preserve UUIDs/timestamps and deny app superuser/owner privileges.
+3. D21 is already Accepted as a principle. Still approve the exact migration, owner, and runtime identities, their grants, and the verified baseline fingerprint. Build and test separate empty and legacy adoption paths. No fabricated historical ledger or boolean mappings.
+4. Implement controlled migrations only after separate execution authorization. Tests must reject partial or mismatched legacy state, preserve UUIDs and timestamps, and prove the application connection is not a superuser or database owner.
 5. Implement approved auth/session/shared limiter boundary and actual-role privilege tests. A functional login is not permission to enable sensitive location publication.
 
 ## Phase 1 — Core Safety MVP
@@ -26,9 +26,9 @@ Requirements PR08, PR10, PR15 and full lifecycle UX for PR07/09. Still-here/move
 
 Persistence: community_verifications, comments, comment-target moderation, corridor_rules/warning_instances, user subscriptions/notifications and event_outbox. Add outbox atomically to relevant operations; design durable per-consumer/replay progress before multi-instance delivery. Approve shared rate-limit storage and quotas. No raw user-location history is necessary for foreground proximity; background area subscriptions contain only a chosen safe area.
 
-HTTP: community verification/comment/abuse, corridors, subscriptions, staff corridor publication and realtime tickets. Events: report.created, alert.published/expired, report.verification.updated, corridor.warning.activated/deactivated, safety.proximity.warning.
+Backend [F03](requirements.md#f03--community-comments-and-moderation): implement public comment reads, authenticated posting and author edits/deletion, automated checks, flag cases and audited moderator actions. Other HTTP work: community verification, corridors, subscriptions, staff corridor publication and realtime tickets. Events: report.created, alert.published/expired, report.verification.updated, corridor.warning.activated/deactivated, safety.proximity.warning.
 
-Tests/gates: one current vote under race, self-vote denial, coordinate/landmark/encoded-location abuse, pending-after-edit, moderation assignment/appeal policy, overnight/weekday/season endpoints in Africa/Harare, policy-version retirement, stale offline advisories, consent revocation, replay/snapshot race and cursor binding, duplicate/out-of-order/outbox failure and two-instance fan-out, no public movement history. F10/F12 approval is mandatory; “no walking after18:00” remains an advisory proposal until an authority approves scope/content.
+Tests/gates: one current vote under race, self-vote denial, coordinate/landmark/encoded-location abuse, immediate publication versus `pending_review` on creation and edit, moderation assignment/appeal policy, overnight/weekday/season endpoints in Africa/Harare, policy-version retirement, stale offline advisories, consent revocation, replay/snapshot race and cursor binding, duplicate/out-of-order/outbox failure and two-instance fan-out, no public movement history. F10/F12 approval is mandatory; “no walking after18:00” remains an advisory proposal until an authority approves scope/content.
 
 ## Phase 3 — Tourism and Ecosystem Integration
 

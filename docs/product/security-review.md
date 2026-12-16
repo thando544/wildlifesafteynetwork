@@ -6,16 +6,16 @@ Status: **Proposed recommendations / unresolved approvals**. No live security co
 
 | Area | Proposed control | Residual risk / required test / decision |
 | --- | --- | --- |
-| Public vs staff | Separate restricted pools, live token-derived actor, assigned-case/location permission | Auth-process compromise can access its scoped credentials; prove role and cross-user denial (ADR001/002/004) |
-| Passwords/sessions | Auth-only verifier function, Argon2id, opaque access tokens, strict refresh families | Race/lost response tradeoff needs F03; actual Argon2 and limiter load tests |
+| Database privilege separation | **D21 Accepted.** The backend must not use a superuser or database owner. Public, staff, and migration access are separate. Clients do not connect to PostgreSQL. A security-invoker view does not hide rows the caller can already read | Role names, grants, views versus functions, definer ownership, row-level security, and credential rotation are not accepted. ADR 001 and ADR 004 stay Proposed. The live role is still a superuser until a separate change |
+| Passwords/sessions | Auth-only verifier function, Argon2id, opaque access tokens, strict refresh families | Race/lost response tradeoff remains open under ADR 003; actual Argon2 and limiter load tests |
 | Exact GPS | sensitive-only base storage and audited explicit read | Audit commit before response; no exact fields in logs/DTOs/events/offline; DBA remains privileged |
 | Protected suppression | F01 Accepted. Community admission requires a human zone and loses to suppression on overlap. Rejected community GPS is not stored. Ranger exceptions need `report.submit_exception`, purpose, and audit, and they do not auto-publish | Missing or invalid geometry, or a geospatial outage, still closes ingest. Test that a staff token without the exception permission cannot store an outside point, and that an accepted ranger report has no public alert |
 | Provisional publication | F02 Accepted. Automated checks can publish a labelled provisional warning. They are not professional assessment. Community votes do not verify. Expiration does not mean false | Repeated reports, thresholds, species and danger pairs, validity periods, mandatory review, disputes, and renewal remain Proposed. No number is approved |
 | EXIF/privacy | Untrusted restricted evidence, no original public URL, stripped derivatives | Missing EXIF ≠ fraudulent; metadata match ≠ true; decode bombs/visual landmarks need tests |
 | Media storage | Private quarantine/original buckets, scoped upload, current-state media resolution | Orphans, signed-link lifetime and CDN revocation; no blanket public-read originals |
-| Comments/feedback | Pending review, location/link filters, one active vote, no auto-expiry extension | Encodings/landmarks/collusion evade simple regex; test abuse and escalation; Phase2 gate |
+| Comments/feedback | [F03 Accepted](requirements.md#f03--community-comments-and-moderation). Check new and edited text for GPS, movement trails, private contacts and operational disclosures. D21 separates author and moderator actions. | Test disguised locations, non-public content in cached pages, cross-author edits, flags without auto-hide, and moderator-only restoration. Verify actor, timestamp and reason for every moderation action and no change to sighting state. |
 | Emergency contacts | Filtered published public directory | Review accuracy/freshness; private numbers never exposed via base grants |
-| Roles/permissions | No public→staff membership; narrow execution owners; session_user+user scope | Search_path shadowing, grants drift and default PUBLIC EXECUTE tests |
+| Roles/permissions | D21 requires separate public, staff, and owner access. The named roles and grants in ADR 001 are still a proposal | Search-path shadowing, grant drift, and default public execute rights still need a reviewed design |
 | Audit | Minimal allowlisted append-only records; audited scoped read/export | Owner tampering and long-term archive integrity are operational risks; backup retention review |
 | Retention | Purpose-specific TTLs, hold authorization, deletion markers and restore re-erasure | No guarantee of immediate backup erasure; F05/F11 legal/authority review |
 | Offline | Approved guide/area/contact bundles, expiry/version/signature | No live safety guarantee or remotely guaranteed erasure; no staff data cached |
@@ -33,10 +33,10 @@ D identifiers refer to the unchanged Milestone 002 report. “Proposed resolutio
 | --- | --- |
 | D01–D03 existing table, volume and migration path | Verified findings preserved; ADR006/007 require exact adoption, original-volume preservation and database/migrations |
 | D04–D07 invoker grants, missing geography/join keys, caller-only filters | ADR004; owner-context filtered views and bounded functions; public area DTO replaces exposed base geography. All public reads enforce current expiry/withdrawal |
-| D08 password boundary | ADR002 recommends Node Argon2id and dedicated auth pool; F03 explicitly replaces database bcrypt/public hash function alternatives |
+| D08 password boundary | ADR 002 proposes Node Argon2id and a dedicated auth pool instead of database bcrypt/public hash functions |
 | D09 caller actor context | Opaque token bound to live session, verified inside DB operation; never actor GUC; dedicated auth pool is documented trust boundary |
 | D10 missing permissions/operations | Explicit schema capability matrix adds user.manage, media evidence, moderation, policy/dispatch operations; grants manifest required before DDL |
-| D11 rotation/family and registration session mismatch | ADR003 family/generation rows; registration uniform202 and verification workflow, no implicit session. JWT→opaque change F03 |
+| D11 rotation/family and registration session mismatch | ADR003 family/generation rows; registration uniform202 and verification workflow, no implicit session. JWT→opaque change remains proposed under ADR 002/003 |
 | D12 ERD nullability/lifecycle | Rebuilt ERD follows FK nullability and uniqueness; report-location/profile/preferences child existence is0..1 unless use case enforces otherwise |
 | D13 old observation vs expiry | Already elapsed observation window yields no live alert; configurable expiry policy F09 |
 | D14 suppression precedence | F01 Accepted. Community denials stay generic and store no GPS. Suppression wins on overlap. Ranger exceptional reports are a separate audited write and are not public alerts |
@@ -66,4 +66,4 @@ D identifiers refer to the unchanged Milestone 002 report. “Proposed resolutio
 
 No application tests, database queries, backup, image build, manifest refresh, migrations or live privilege tests were performed for this milestone. PostGIS source documentation was consulted; no runnable native image was certified. Existing legacy findings are historical evidence, not newly measured state.
 
-The documents describe contracts only. No HTTP route, WebSocket server, table, or application behavior exists because of them. F01 and F02 are Accepted. F02 still leaves thresholds, species and danger combinations, validity periods, mandatory review, disputes, renewal, and corroboration Proposed. F03–F13 remain open. ADR 001–008 stay Proposed. A separate authorization is required before any migration or platform change. Recording F02 does not authorize either.
+The documents describe contracts only. No HTTP route, WebSocket server, table, role, or grant exists because of them. F01, F02, F03 and D21 are Accepted. D21 is the privilege-separation principle only. F02 still leaves thresholds, species and danger combinations, validity periods, mandatory review, disputes, renewal, and corroboration Proposed. F04–F13 remain open. ADR 001–008 stay Proposed. A separate authorization is required before any migration, role, or platform change. Recording D21 does not authorize that work.

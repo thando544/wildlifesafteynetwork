@@ -74,7 +74,7 @@ Status: **Proposed**. Full field types/nullability/defaults/constraints are in [
 
 ## Community, tourism, emergency and audit terms
 
-Still-here/moved-away is community feedback, not official verification. One active vote per user/warning is retained with superseded history. Votes/comments cannot move a public marker, create a movement trail or extend expiration automatically. Editing an approved comment makes it pending again. A moderation case has exactly one target and an accountable reviewer; resolving it does not itself confer sensitive-read permission.
+Still-here/moved-away is community feedback, not official verification. One active vote per user/warning is retained with superseded history. Votes/comments cannot move a public marker, create a movement trail or extend expiration automatically. Comment edits repeat [F03 checks](../product/requirements.md#f03--community-comments-and-moderation); only `published` comments are public. A moderation case has exactly one target and an accountable reviewer; resolving it does not itself confer sensitive-read permission.
 
 Operator verification is a reviewed organization claim with expiry/history, not a ranger role. QR public_code identifies a safe landing context, not the bearer session. Operator/member subscriptions choose an approved public area; no persistent tracking coordinates are inferred from radius preferences.
 

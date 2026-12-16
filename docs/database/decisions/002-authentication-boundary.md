@@ -22,7 +22,7 @@ Normalize account lookup consistently. Unknown accounts use equivalent dummy ver
 
 After verification, an auth-only complete-login operation rechecks status and credential_version under lock before creating the session and tokens. Hash verification occurs outside a long database transaction. A concurrent reset invalidates the version and prevents login with an old verifier. This trusts the dedicated authentication service, not a caller-supplied user id. Credential compromise of wsn_auth can impersonate users: record this trust boundary rather than claiming database proof of Argon2 execution.
 
-For subsequent operations recommend opaque access tokens, hashed in identity.access_tokens, bound to a live auth session. Database API functions hash the presented high-entropy token and derive the actor from its stored session; arbitrary actor ids, role flags and SET LOCAL settings do not authorize access. This explicitly changes the old JWT proposal (approval F03). PostgreSQL 17 provides built-in SHA-256 for binary token hashing; no pgcrypto dependency is required for this choice.
+For subsequent operations recommend opaque access tokens, hashed in identity.access_tokens, bound to a live auth session. Database API functions hash the presented high-entropy token and derive the actor from its stored session; arbitrary actor ids, role flags and SET LOCAL settings do not authorize access. Replacing the old JWT proposal requires separate approval. PostgreSQL 17 provides built-in SHA-256 for binary token hashing; no pgcrypto dependency is required for this choice.
 
 Reset/verification tokens are random, hashed, purpose-bound, single-use and expiring. Store no plaintext password in SQL, logs or queues. Reset request/registration/verification delivery responses are uniform 202 envelopes; token consumption, credential version change, session revocation and audit commit atomically. Do not put tokens into analytics/referrer logs. Require recent reauthentication for password/email changes.
 
@@ -52,7 +52,7 @@ Hash-returning function granted to public pool; plaintext passwords in SQL; trus
 
 ## Open questions
 
-F03: approve opaque tokens instead of JWTs and auth pool. Approve Argon2 parameters after load testing, password policy and reset/verification TTLs (proposed 15 minutes/24 hours).
+Should WSN use opaque tokens instead of JWTs and a dedicated auth pool? Approve Argon2 parameters after load testing, password policy and reset/verification TTLs (proposed 15 minutes/24 hours).
 
 ## Approval requirements
 

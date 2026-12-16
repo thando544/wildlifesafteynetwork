@@ -8,6 +8,8 @@ JSON UTF-8, strict allowlisted fields (`additionalProperties=false`), timestamps
 
 Auth labels: **A** anonymous public read; **U** live user opaque bearer session; **V** scoped visitor bearer session; **S permission** user session + separate staff SQL capability + named current permission + operation scope. Unauthorized authentication gives 401; missing operation permission 403; inaccessible/missing object 404 without existence disclosure. Browser cookies require Secure/HttpOnly/SameSite and CSRF protections; native clients use secure OS token storage and Authorization bearer. Session/permission checks run per request. No actor/role fields accepted from clients.
 
+[F03](../product/requirements.md#f03--community-comments-and-moderation): A may browse public sightings via active alerts, published comments, species information and safety guides. Submitting or confirming a sighting and commenting require U, not a visitor session. Comment routes use the public alert ID as `:id`, never an internal report ID.
+
 Every endpoint also inherits: 400 INVALID_REQUEST, 429 RATE_LIMITED with Retry-After, 503 SERVICE_UNAVAILABLE for required dependency failure, 500 INTERNAL_ERROR with sanitized message. Malformed JSON/type errors are400; well-formed policy denial422. Rows below list additional errors. No protected-zone reason, SQL detail or account-existence clue leaks. Body/URL/auth/location values are excluded from logs.
 
 **Pagination:** collection rows explicitly name their keyset. PageQuery is `{limit?:integer 1..50 default30,cursor?:opaque string max2048}`; no offset. Cursors signed, expire and bind filters/audience/subject/version. A snapshot watermark handles concurrent changes; no cursor grants permission. Single-resource/action endpoints say none.
@@ -53,9 +55,9 @@ Fields are required unless `?`; `[]` is an array. Nested named types are closed 
 | CommunityFeedback | {feedback:still_here/moved_away} |
 | FeedbackReceipt | {feedback:still_here/moved_away,accepted:true}; no author/internal report id |
 | FeedbackSummary | {still_here_count:int>=0,moved_away_count:int>=0}; no exact vote chronology |
-| CreateComment | {body:text1..1000}; pending review by default |
-| CommentReceipt | {comment_id:Id,status:"pending"} |
-| PublicComment | {id:Id,body:moderated text,display_alias:string,published_window:Time}; no user/staff/internal report id or exact observation claim |
+| CreateComment | {body:text1..1000}; also used for edits. No client-supplied author or state |
+| CommentReceipt | {comment_id:Id,status:published/pending_review}; author only |
+| PublicComment | {id:Id,body:public-safe text,display_alias:string,published_window:Time}; no user/staff/internal report id or exact observation claim |
 | AbuseRequest | {reason_code:location_disclosure/harassment/spam/misinformation/other}; no raw narrative echo |
 | PublicArea | {code:slug,revision:int>0,label:string,safe_landmark:string|null,warning_area:{center:{latitude:number,longitude:number},radius_meters:int>0},valid_until:Time|null}; center and radius from approved coarse catalog, never exact report point |
 | PublicAlert | {id:Id,species_code:slug|null,reported_danger_code:Danger,assessed_danger_code:Danger|null,headline:string,safe_summary:string,area:PublicArea,assessment_state:provisional/verified,publication_status:published/withdrawn,expiration_status:active/expired,provisional_notice:string,observed_window:{start:Time,end:Time},published_at:Time,expires_at:Time|null,revision:int>0}; public_report_ref equals this id. While provisional, assessed_danger_code is null and provisional_notice states the sighting is not verified by ZimParks, a ranger, or another wildlife authority. These fields are separate. Design contract only; this route is not implemented |
@@ -86,7 +88,7 @@ Fields are required unless `?`; `[]` is an array. Nested named types are closed 
 | RestrictedEvidence | {media_id:Id,exif_position:{latitude:number,longitude:number}|null,exif_capture_local:string|null,exif_offset_minutes:int|null,exif_captured_at:Time|null,device_captured_at:Time|null,extraction_status:string,extractor_version:string}; no arbitrary EXIF dictionary or public original link |
 | ModerationQuery | PageQuery + {status?:open/in_review/resolved,target_kind?:report/media/comment} |
 | ModerationCase | {id:Id,target_kind:string,target_ref:Id,status:string,reason_code:string,revision:int}; authorized content fetched via separately scoped projection; no GPS included |
-| ModerationDecision | {decision:approve/reject/hide,reason_code:string,expected_revision:int} |
+| ModerationDecision | {decision:approve/reject/hide,reason_code:string,expected_revision:int} for reports/media; for comments use approve/hide/remove/restore. Actions are not lifecycle states. |
 | CorridorDraft | {zone_version_id:Id,public_area_code:slug,version:int,mode:Mode,risk_code:Danger,rule_kind:advisory/restriction,timezone:"Africa/Harare",weekday_mask:int1..127,starts_local?:HH:mm,ends_local?:HH:mm,valid_from:date,valid_until?:date,message:text<=1000}; existing surveyed zone version, no unreviewed boundary upload in this endpoint |
 | V-corridor | Zone is corridor; paired non-equal times or all-day, date range valid; overnight rule explicit; approved public area; invalid underlying geometry blocks activation |
 | CorridorDraftReceipt | {id:Id,version:int,status:"draft"} |
@@ -173,18 +175,26 @@ Every row inherits the common auth/error/validation, pagination, rate and idempo
 ### POST /api/v1/reports/:id/comments
 
 - Authentication / authorization: U; active public warning only.
-- Request / response: `CreateComment` → `202 CommentReceipt`.
-- Validation: body1–1000; no links/locations; pending moderation.
+- Request / response: `CreateComment` → `201 CommentReceipt` when published or `202 CommentReceipt` for `pending_review`.
+- Validation: publish immediately on passing validation and abuse checks. Withhold uncertain or risky content for review. Block links, precise locations, sensitive movements, private contacts and restricted operational details.
 - Errors beyond common set: 422 UNSAFE_CONTENT; 404 NOT_FOUND.
-- Rate profile: community-write. Data classification: untrusted S narrative → O pending receipt.
+- Rate profile: community-write. Data classification: untrusted S narrative → O receipt.
 - Pagination: none. Idempotency: required I.
 - Audit: comment.submitted without raw text.
 
+### PATCH /api/v1/reports/:id/comments/:comment_id
+### DELETE /api/v1/reports/:id/comments/:comment_id
+
+- Authentication / authorization: U; author only. Check comment ownership and parent linkage. Neither operation can restore moderated content or change the sighting.
+- PATCH: `CreateComment` on an eligible public warning; repeat POST checks → `200 CommentReceipt` if published or `202 CommentReceipt` if withheld for review.
+- DELETE: `NoBody` → `204` (mark `deleted`). Errors: 404 NOT_FOUND, 409 INVALID_STATE, 422 UNSAFE_CONTENT for edits.
+- Rate profile: community-write. Data classification: S edit input/O receipt. Pagination: none. Idempotency: required I. Audit: comment.edited or comment.deleted without raw text.
+
 ### GET /api/v1/reports/:id/comments
 
-- Authentication / authorization: A; approved comments on active public warning.
+- Authentication / authorization: A; published comments on active public warning.
 - Request / response: `PageQuery` → `200 Page<PublicComment>`.
-- Validation: active parent + approved comments; signed cursor.
+- Validation: require active public parent and `published` on every page, including cached responses; signed cursor.
 - Errors beyond common set: 404 NOT_FOUND.
 - Rate profile: read. Data classification: P.
 - Pagination: keyset(created_at,id). Idempotency: safe read.
@@ -194,7 +204,7 @@ Every row inherits the common auth/error/validation, pagination, rate and idempo
 
 - Authentication / authorization: U; visible parent/comment.
 - Request / response: `AbuseRequest` → `202 Accepted`.
-- Validation: reason_code only; dedup actor+target+reason.
+- Validation: reason_code only; dedup actor+target+reason. A flag opens a moderation case without changing comment visibility.
 - Errors beyond common set: 404 NOT_FOUND.
 - Rate profile: community-write. Data classification: O; reporter identity restricted.
 - Pagination: none. Idempotency: required I.
@@ -405,10 +415,11 @@ Every row inherits the common auth/error/validation, pagination, rate and idempo
 - Authentication / authorization: S moderation.review; assigned case.
 - Request / response: `ModerationDecision` → `200 ModerationCase`.
 - Validation: expected_revision/decision; resolution reason; cannot override GPS permission.
+- Comments: approve pending content, hide, remove or restore with explicit moderator permission. Recheck content and public parent eligibility before release. Restoration returns eligible content to `published`, never a `restored` state.
 - Errors beyond common set: 409 REVISION_CONFLICT; 404 NOT_FOUND.
 - Rate profile: staff-write. Data classification: R.
 - Pagination: none. Idempotency: required I.
-- Audit: moderation.resolved.
+- Audit: moderation.resolved; record actor, timestamp and reason for each action.
 
 ### POST /api/v1/staff/corridors
 

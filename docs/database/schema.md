@@ -302,11 +302,11 @@ Phase 2. **Fields:** id; public_alert_id:uuid FK alerting.public_alerts.id; user
 
 ### reporting.comments
 
-Phase 2. **Fields:** id; public_alert_id:uuid FK alerting.public_alerts.id; author_user_id:uuid FK identity.users.id; body:text; moderation_status:text=pending; revision:integer=1; C; U.
+Phase 2. **Fields:** id; public_alert_id:uuid FK alerting.public_alerts.id; author_user_id:uuid FK identity.users.id; body:text; moderation_status:text; revision:integer=1; C; U.
 
-**Integrity and indexes:** body1–1000; status pending/approved/hidden/rejected; edits return to pending; links/coordinates/landmark trails rejected/reviewed; index(public_alert_id,created_at,id) WHERE moderation_status=approved.
+**Integrity and indexes:** body1–1000; `moderation_status` is `published`, `pending_review`, `hidden`, `removed` or `deleted`. Apply [F03](../product/requirements.md#f03--community-comments-and-moderation) checks on creation and edit. Index(public_alert_id,created_at,id) WHERE moderation_status='published'.
 
-**Access and retention:** Public only approved comments on active public alert, pseudonym subject to review; no staff/internal ids. Moderation retains necessary restricted evidence per approved policy.
+**Access and retention:** Public only `published` comments on an active public alert, pseudonym subject to review; no staff/internal ids. Moderation retains necessary restricted evidence per approved policy.
 
 ### reporting.moderation_cases
 
@@ -454,7 +454,7 @@ Phase 3. **Fields:** id; request_id:uuid FK emergency.assistance_requests.id; di
 
 ## State and policy operations
 
-Reports: submitted → under_review → verified/rejected → closed; direct submitted→rejected is permitted for processing failure. Reopen requires a new reviewed history transition and revision, never editing past history. Publication status is separate; a verified report can remain withheld. Expired alerts never automatically become active due to votes or edits. Feedback updates append history while superseding the current vote atomically. Comments edited after approval return to pending.
+Reports: submitted → under_review → verified/rejected → closed; direct submitted→rejected is permitted for processing failure. Reopen requires a new reviewed history transition and revision, never editing past history. Publication status is separate; a verified report can remain withheld. Expired alerts never automatically become active due to votes or edits. Feedback updates append history while superseding the current vote atomically. Comment edits cannot override moderation.
 
 Expiration resolution: exact species+danger → species-only → danger-only → global fallback; activation rejects conflicting active policies at the same specificity. Lifetime derives from approved observation time and selected ttl_seconds, not upload time. No applicable policy means no publication. An already elapsed window yields not_published_historical, with no invalid expires_at<=published_at row.
 
@@ -462,14 +462,16 @@ Media is admitted for a scoped own report. An original hash and an extraction re
 
 ## Permission and access-surface matrix
 
-| Capability | Approved operation type (proposal) | Restrictions |
+**D21 is Accepted** as a principle. The application connection must not be a superuser or the database owner. Public and staff work, and migration ownership, stay separate. This catalog does not accept a role name, a grant, a view, a function owner, or a row-level security policy. The matrix below is the proposed application permission vocabulary. It is not a PostgreSQL grant script.
+
+| Capability | Proposed operation | Restrictions |
 | --- | --- | --- |
 | Anonymous/public read | Active alert, public area/corridor/guide/contact/operator projection | No base grants, exact points, historical feed or internal report/staff ids |
 | Authenticated self-service | Own submission/profile/preferences/session/feedback/comment operations | Actor from live token; no caller actor id |
 | report.submit_exception | Ranger exceptional report outside community zones | Authenticated staff identity plus this permission. Requires reporting_purpose and audit. Restricted visibility. No automatic public alert. Not implied by administrator |
 | report.review / report.verify | Staff report review/official verification | Current permission and scoped report; no GPS in list |
 | report.read_sensitive_location / report.read_media_evidence | Explicit investigative read | Staff SQL role, actor permission, scope, reason and successful audit commit |
-| moderation.review | Resolve comments/media/abuse cases | Edited comments pending; no privileged evidence by default |
+| moderation.review | Resolve comments/media/abuse cases | Audit each action with actor, timestamp and reason; no privileged evidence by default |
 | zone.manage / corridor.manage / safety.approve | Versioned reviewed policy/content publication | Qualified reviewer and immutable versions; no automatic park override |
 | user.manage / user.grant_role | Account administration / explicit grants | Separate capabilities; not a blanket GPS grant |
 | operator.verify | Operator review | No staff role conferred to operator members |

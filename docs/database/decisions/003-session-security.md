@@ -58,7 +58,7 @@ Reusable refresh tokens; non-atomic read-then-write rotation; silently accepting
 
 ## Open questions
 
-F03 token TTLs and strict-race UX; F12 shared limiter operator and exact OTP policy. No grace/retry acceptance until separately threat-modeled.
+Token TTLs and strict-race UX; F12 shared limiter operator and exact OTP policy. No grace/retry acceptance until separately threat-modeled.
 
 ## Approval requirements
 
