@@ -28,8 +28,12 @@ Status: **Proposed**. Full field types/nullability/defaults/constraints are in [
 | submission_ref | Random owner-scoped handle for own receipt/media/status; not a public discovery/list identifier |
 | public alert id / public_report_ref | Public warning id; feedback/comments address the alert id even under /reports/:id. It is never the internal report id. Moderator resolves the link privately |
 | species_id / species_note | Claimed identification; no species FK means an explicit unknown-species note. Verification can correct assessment with history |
-| reported_danger_code | Reporter-selected risk vocabulary; untrusted claim retained for triage |
-| assessed_danger_code | Server species/policy default or authorized reviewer assessment; source of public danger_code |
+| reported_danger_code | Reporter-selected danger. Untrusted. Shown on a provisional warning only as the reporter's claim |
+| assessed_danger_code | Professionally assessed danger. Null while `verification_status` is provisional. Set only by an authorised person. Automated checks must not fill it |
+| verification_status | Report assessment state. `provisional` awaits authorised assessment. `verified` means an authorised person assessed it. Not publication and not expiration |
+| assessment_state | Copy of the official assessment on the public alert: `provisional` or `verified`. Community feedback does not change it |
+| publication_status | `published` or `withdrawn`. Withdrawal removes the warning from active public distribution. It does not by itself declare the sighting false or verified |
+| expiration_status | `active` or `expired`. Expired means the public warning period ended. It does not mean the report was false and it does not change verification |
 | behavioral_note | Untrusted exact narrative. Public safe_summary is separately generated/moderated, never copied by default |
 | source_code | Derived server capability (community/verified guide/ranger/authority/future sensor). Not a client authority claim |
 | admission_path | F01 Accepted. `community_human_zone` means the point passed human-zone coverage and no suppression overlap. `ranger_exception` is the only stored report that failed that community test |
@@ -47,7 +51,7 @@ Status: **Proposed**. Full field types/nullability/defaults/constraints are in [
 | accuracy_meters | Device precision claim, not public warning size or correctness guarantee |
 | policy_id / zone_version_id | Immutable admission policy bundle and matched zone version; historical decisions must be reproducible |
 | revision | Monotonic resource version for optimistic concurrency and event ordering; not a timestamp |
-| publication_outcome | Internal pending/published/not_published_historical/withheld/withdrawn. Public owner receipt does not disclose protected-zone match reasons |
+| publication decision | Append-only record that F02's automated safeguards were evaluated. `publish_provisional` is permission to show a labelled provisional warning. It is not professional verification. No threshold or duration is stored |
 
 ## Spatial, publication and corridor terms
 

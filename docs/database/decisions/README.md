@@ -13,7 +13,7 @@ Milestone 002.1, 2026-12-14. All decisions are **Proposed**; none is Accepted. T
 | [007](007-migration-adoption.md) | Migration Tooling and Legacy Database Adoption | Proposed |
 | [008](008-http-realtime.md) | HTTP API and Real-Time Event Security | Proposed |
 
-[Founder decision queue](../../product/requirements.md#founder-decision-queue): **F01 is Accepted** (Thando Mpofu, 2026-12-16) for community human-zone admission and the separate ranger exceptional workflow. F02–F13 stay unresolved. [Security review](../../product/security-review.md) maps the older reconciliation findings D01–D20. Accepting F01 does not accept ADR 005 or any other ADR, and it does not authorize deployment.
+[Founder decision queue](../../product/requirements.md#founder-decision-queue): **F01 and F02 are Accepted** (Thando Mpofu, 2026-12-16). F01 covers community human-zone admission and the ranger exceptional workflow. F02 covers labelled provisional public warnings and the separation of danger, verification, publication, and expiration. F03–F13 stay unresolved, including F02's numerical thresholds and review rules. [Security review](../../product/security-review.md) maps the older reconciliation findings D01–D20. Accepting F01 or F02 does not accept ADR 005 or any other ADR, and it does not authorize deployment. These documents are API design only. No HTTP or WebSocket API is implemented.
 
 Read order: [verified reconciliation](../reconciliation-report.md) → [requirements](../../product/requirements.md) → [architecture](../architecture.md) → ADRs → [schema](../schema.md)/[dictionary](../data-dictionary.md)/[ERD](../erd.mmd) → [HTTP](../../api/http-v1.md)/[WebSockets](../../api/websocket-v1.md) → [roadmap](../../product/implementation-roadmap.md).
 

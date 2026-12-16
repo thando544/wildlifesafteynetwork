@@ -1,6 +1,6 @@
 # WSN real-time contracts — proposed event version 1
 
-Status: **Proposed**, Milestone 002.1. Current code supports only system.status and denies production authentication until an adapter exists. Nothing here registers an event or opens a room. [ADR 008](../database/decisions/008-http-realtime.md), [HTTP DTOs](http-v1.md) and [privacy ADR](../database/decisions/005-location-privacy.md) govern implementation.
+Status: **Proposed design contract**, Milestone 002.1. None of the product events below is implemented. Nothing here registers an event or opens a room. [ADR 008](../database/decisions/008-http-realtime.md), [HTTP DTOs](http-v1.md) and [privacy ADR](../database/decisions/005-location-privacy.md) govern implementation.
 
 ## Authentication and commands
 
@@ -46,8 +46,9 @@ Named PublicAlert/PublicArea/CorridorAdvisory/FeedbackSummary/AssistanceReceipt 
 | --- | --- | --- | --- |
 | report.created /1 | Own: {submission_ref:UUID,status:"submitted"}; staff: {report_ref:UUID,status:"submitted"} | Own submitting session only, or staff assigned/authorized triage scope. No public broadcast; staff report_ref is internal and R-classified | After admitted report transaction commits; Phase2 |
 | alert.published /1 | {alert:PublicAlert} | Subscribed approved public-area room; public-safe projection only | After approved publication commit; Phase2. Replay only while still active and unexpired |
-| alert.expired /1 | {alert_id:UUID,expired_at:Time} | Public-area subscribers previously eligible for that warning; safe tombstone, no location/history payload | Expiry/withdrawal removal requires explicit distinction: this type means natural expiry only; withdrawal is recovered through resync until a separate removal type is approved. Phase2 |
-| report.verification.updated /1 | Public: {alert_id:UUID,verification_state:unverified/verified/disputed,feedback:FeedbackSummary}; own: {submission_ref:UUID,status:report state} | Public variant only for active public alert; own only reporter. No verifier identity, notes, precise vote times or internal report id | Committed official/community change with monotonic projected alert revision; Phase2 |
+| alert.expired /1 | {alert_id:UUID,expiration_status:"expired",expired_at:Time} | Public-area subscribers previously eligible for that warning. Tombstone only. No location or history | Natural expiry only. Does not set verification and does not mean the report was false. Phase 2. Contract only; no socket server exists |
+| alert.withdrawn /1 | {alert_id:UUID,publication_status:"withdrawn"} | Same safe audience. No reason text, zone name, or coordinate | Publication withdrawal. Does not change expiration_status or assessment_state. Phase 2. Contract only |
+| report.verification.updated /1 | Public official: {alert_id:UUID,assessment_state:provisional/verified}; own: {submission_ref:UUID,verification_status:provisional/verified} | Public variant only for a published alert. Own copy only for the reporter. No verifier identity, agency name, notes, or internal report id | Authorised assessment only. Community feedback must not be emitted as this type. Phase 2. Contract only |
 | corridor.warning.activated /1 | {warning_id:UUID,advisory:CorridorAdvisory,expires_at:Time} | Approved public-area/corridor subscription | Active evaluated interval from approved rule version; Phase2 |
 | corridor.warning.deactivated /1 | {warning_id:UUID,deactivated_at:Time,reason:ended/withdrawn} | Same safe audience; no policy internals | Interval end/retirement; Phase2 |
 | safety.proximity.warning /1 | {warning_id:UUID,area:PublicArea,mode:Mode,guide_code:string,message:string,expires_at:Time} | Private originating authenticated/visitor connection only; no device position or detailed route | Foreground opted-in check against public-safe warnings. Transient, cursor null, no replay persistence; Phase2 (visitor Phase3) |

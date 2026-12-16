@@ -1,6 +1,6 @@
 # ADR 005 — Exact GPS and Anti-Poaching Protection
 
-Status: **Proposed**. Date: 2026-12-14. Decision owner: Thando Mpofu. No founder acceptance of this ADR is recorded. F01, recorded below, was accepted on 2026-12-16 and does not accept the rest of this ADR.
+Status: **Proposed**. Date: 2026-12-14. Decision owner: Thando Mpofu. No founder acceptance of this ADR is recorded. F01 and F02 were accepted on 2026-12-16. Neither acceptance accepts the rest of this ADR.
 
 ## Context
 
@@ -12,7 +12,7 @@ Precise locations, repeated generalized warnings, timestamps, photographs and co
 
 ## Options considered
 
-Client geofence/rounding; server grid snapping alone; authoritative admission plus controlled fixed-area publication and evidence isolation. The last remains the recommendation. Only the F01 admission rules below are Accepted. Publication, retention, and evidence-handling rules in this ADR stay Proposed.
+Client geofence/rounding; server grid snapping alone; authoritative admission plus controlled fixed-area publication and evidence isolation. The last remains the recommendation. The F01 admission rules and the F02 provisional-warning rule are Accepted. Retention, grouping thresholds, and the rest of this ADR stay Proposed.
 
 ## Recommended decision
 
@@ -52,10 +52,10 @@ Client-authoritative zones; coordinate rounding as sufficient privacy; public or
 
 ## Open questions
 
-F01 is Accepted for community rejection without retained GPS, suppression-over-inclusion, and the audited ranger exceptional workflow. Still open: F02 publication approval, grouping, and minimum precision; F05 original retention and historical age limit; wildlife-authority approval for sensitive-species handling.
+F01 is Accepted for community rejection without retained GPS, suppression-over-inclusion, and the audited ranger exceptional workflow. F02 is Accepted for labelled provisional publication after automated safety checks, with official assessment kept separate. Still open inside F02, and not accepted here: publication thresholds, eligible species and danger combinations, provisional validity periods, mandatory staff-review conditions, disputes, renewal, and repeated-report rules. Also still open: F05 retention and historical age, and wildlife-authority approval for sensitive-species handling. No numerical threshold is set by F02.
 
 ## Approval requirements
 
-F01 is the only accepted portion: community human-zone admission, suppression precedence, no retained rejected GPS, and the audited ranger exceptional workflow. The remainder of this ADR stays Proposed. Qualified wildlife and privacy reviewers still have to approve release and retention rules before public launch.
+F01 and the F02 provisional-warning policy are accepted product decisions. They do not accept this ADR. Qualified wildlife and privacy reviewers still have to approve retention, thresholds, and sensitive-species handling before those open parameters are treated as approved.
 
 Related: [decision register](README.md), [architecture](../architecture.md), [schema](../schema.md), [product requirements](../../product/requirements.md).

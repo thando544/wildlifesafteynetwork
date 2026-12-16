@@ -1,6 +1,6 @@
 # WSN HTTP API v1 — proposed contract
 
-Status: **Proposed**, Milestone 002.1. No endpoint below is implemented by this documentation. [Architecture](../database/architecture.md), [ADRs](../database/decisions/README.md) and [requirements](../product/requirements.md) govern the design. Current runtime only exposes health/index and an authentication-denying WebSocket boundary.
+Status: **Proposed design contract**, Milestone 002.1. None of the product routes below is implemented. There is no reports API, alerts API, or staff API in the application. [Architecture](../database/architecture.md), [ADRs](../database/decisions/README.md) and [requirements](../product/requirements.md) govern the design. A health check is not one of these product routes.
 
 ## Common contract applied to every endpoint
 
@@ -46,7 +46,7 @@ Fields are required unless `?`; `[]` is an array. Nested named types are closed 
 | Accepted | {status:"accepted"}; no account existence or delivery confirmation |
 | CreateReport | {species_code?:slug,species_note?:text1..200,reported_danger_code:Danger,behavioral_note:text1..2000,report_kind:sighting/safety_incident/animal_injury/other,observed_at:Time,device_captured_at?:Time,capture_source:camera/gallery/unknown,location:{latitude:number[-90,90],longitude:number[-180,180],accuracy_meters?:number[0,10000]}} |
 | V-report | Species or note required; future timestamp tolerance proposed5min; maximum age proposed30days F05; classification thresholds reviewed; exact point must pass approved human/protected policy; coordinates input-only. Report source assigned server-side |
-| SubmissionReceipt | {submission_ref:Id,status:submitted/under_review/verified/rejected/closed,media_status:awaiting_upload/processing/needs_review/ready,created_at:Time,public_alert_id:Id|null}; no suppression reason/GPS |
+| SubmissionReceipt | {submission_ref:Id,verification_status:provisional/verified,media_status:awaiting_upload/processing/needs_review/ready,created_at:Time,public_alert_id:Id|null}; no suppression reason, GPS, or claim that an authority verified the sighting. Design contract only |
 | MediaUploadRequest | {content_type:image/jpeg or image/png or image/webp,byte_size:int1..15000000,sha256:hex64,capture_source:camera/gallery/unknown}; no trusted metadata_stripped flag |
 | MediaReceipt | {media_id:Id,status:quarantined/processing/needs_review/approved/rejected,upload_grant?:{url:string,method:"PUT",expires_at:Time,max_bytes:int}}; upload URL is write-only scoped capability, never public original-read URL |
 | MediaComplete | {media_id:Id,sha256:hex64}; server verifies actual object hash/type/size; V-media also checks dimensions<=20000 and scan/decode limits |
@@ -58,7 +58,7 @@ Fields are required unless `?`; `[]` is an array. Nested named types are closed 
 | PublicComment | {id:Id,body:moderated text,display_alias:string,published_window:Time}; no user/staff/internal report id or exact observation claim |
 | AbuseRequest | {reason_code:location_disclosure/harassment/spam/misinformation/other}; no raw narrative echo |
 | PublicArea | {code:slug,revision:int>0,label:string,safe_landmark:string|null,warning_area:{center:{latitude:number,longitude:number},radius_meters:int>0},valid_until:Time|null}; center and radius from approved coarse catalog, never exact report point |
-| PublicAlert | {id:Id,species_code:slug|null,danger_code:Danger,headline:string,safe_summary:string,area:PublicArea,verification_state:unverified/verified/disputed,observed_window:{start:Time,end:Time},published_at:Time,expires_at:Time,revision:int>0}; public_report_ref equals this id |
+| PublicAlert | {id:Id,species_code:slug|null,reported_danger_code:Danger,assessed_danger_code:Danger|null,headline:string,safe_summary:string,area:PublicArea,assessment_state:provisional/verified,publication_status:published/withdrawn,expiration_status:active/expired,provisional_notice:string,observed_window:{start:Time,end:Time},published_at:Time,expires_at:Time|null,revision:int>0}; public_report_ref equals this id. While provisional, assessed_danger_code is null and provisional_notice states the sighting is not verified by ZimParks, a ranger, or another wildlife authority. These fields are separate. Design contract only; this route is not implemented |
 | AlertQuery | PageQuery + {area_code?:slug,latitude?:number[-90,90],longitude?:number[-180,180],radius_meters?:int500..50000,minimum_danger?:Danger}; location pair either both present or neither; area and point mutually exclusive; no input location stored |
 | CatalogQuery | PageQuery + {code?:slug} |
 | CorridorQuery | PageQuery + {area_code?:slug,mode?:Mode} |
@@ -76,11 +76,11 @@ Fields are required unless `?`; `[]` is an array. Nested named types are closed 
 | AssistanceRequest | {category:string max40,callback:string max100,consent_version:string,response_location?:{latitude:number[-90,90],longitude:number[-180,180],accuracy_meters?:number[0,10000]}}; distinct from wildlife submission and protected wildlife evidence |
 | AssistanceReceipt | {id:Id,status:requested/transmission_pending/transmitted/acknowledged/dispatch_confirmed/resolved/cancelled/failed,confirmation_source:none/provider/authorized_staff,updated_at:Time}; id is public_ref, no assumed service reception |
 | StaffReportQuery | PageQuery + {status?:report state,source_code?:approved source}; scopes from session |
-| StaffReport | {id:Id,status:string,source_code:string,reported_danger_code:Danger|null,assessed_danger_code:Danger,observed_at:Time,received_at:Time,temporal_class:live/delayed/historical/unknown,review_summary:string,revision:int}; internal id permitted only R surface, no exact coordinate |
+| StaffReport | {id:Id,verification_status:provisional/verified,publication_status:published/withdrawn/none,expiration_status:active/expired/none,source_code:string,reported_danger_code:Danger|null,assessed_danger_code:Danger|null,observed_at:Time,received_at:Time,temporal_class:live/delayed/historical/unknown,review_summary:string,revision:int}; internal id permitted only on the restricted surface. No exact coordinate. `none` means no public alert exists |
 | StaffCreateReport | CreateReport + {reporting_purpose:text 1–500}. F01 Accepted: this body is only the ranger exceptional path outside a community human zone. Server sets source ranger, admission_path ranger_exception, and visibility restricted. The client cannot choose a public coordinate or force an alert |
-| OfficialVerification | {outcome:confirmed/disputed/rejected/needs_more_evidence,assessed_danger_code?:Danger,notes?:text<=4000,expected_revision:int}; no public note echo |
+| OfficialVerification | {assessed_danger_code:Danger,notes?:text<=4000,expected_revision:int}; accepted F02 effect is provisional to verified by an authorised person. Dispute and contradictory-report outcomes are not accepted and are not fields on this contract. No public note echo |
 | PublicationRequest | {action:publish/withdraw,reason_code:string,expected_revision:int}; no geometry or expiry override bypass; policy selects expiration |
-| PublicationReceipt | {status:withheld/withdrawn,revision:int}; staff-only reason may be logged, not public |
+| PublicationReceipt | {publication_status:withdrawn,expiration_status:active/expired,assessment_state:provisional/verified,revision:int}; withdrawal does not change expiration or assessment. Staff-only reason may be logged, not public |
 | LocationReadRequest | {report_id:Id,media_id?:Id,case_id:Id,reason_code:string max80}; media chooses evidence read, otherwise location; one object only |
 | RestrictedLocation | {report_id:Id,position:{latitude:number,longitude:number},accuracy_meters:number|null,recorded_at:Time}; S response only |
 | RestrictedEvidence | {media_id:Id,exif_position:{latitude:number,longitude:number}|null,exif_capture_local:string|null,exif_offset_minutes:int|null,exif_captured_at:Time|null,device_captured_at:Time|null,extraction_status:string,extractor_version:string}; no arbitrary EXIF dictionary or public original link |
@@ -154,7 +154,7 @@ Every row inherits the common auth/error/validation, pagination, rate and idempo
 
 - Authentication / authorization: U; active warning public_report_ref, not own report.
 - Request / response: `CommunityFeedback` → `201 FeedbackReceipt`.
-- Validation: feedback still_here/moved_away; no coords; one current vote.
+- Validation: feedback still_here or moved_away; no coordinates; one current vote. F02 Accepted: the vote does not set verification_status, assessed danger, or expiration.
 - Errors beyond common set: 409 INVALID_STATE; 404 NOT_FOUND.
 - Rate profile: community-write. Data classification: P aggregate/O receipt.
 - Pagination: none. Idempotency: required I.
@@ -202,7 +202,7 @@ Every row inherits the common auth/error/validation, pagination, rate and idempo
 
 ### GET /api/v1/alerts
 
-- Authentication / authorization: A; public active warnings.
+- Authentication / authorization: A. Public list is published and active only. This contract is not an implemented route.
 - Request / response: `AlertQuery` → `200 Page<PublicAlert>`.
 - Validation: area_code or transient center/radius, not both; max radius50km; no location logging.
 - Errors beyond common set: 400 INVALID_REQUEST.
@@ -364,7 +364,7 @@ Every row inherits the common auth/error/validation, pagination, rate and idempo
 
 - Authentication / authorization: S report.verify; assigned case.
 - Request / response: `OfficialVerification` → `200 StaffReport`.
-- Validation: expected_revision; authorized risk override; notes private.
+- Validation: expected_revision; authorised person; assessed_danger_code required. Notes private. This is the only accepted path from provisional to verified. Automated checks cannot call it.
 - Errors beyond common set: 409 REVISION_CONFLICT; 404 NOT_FOUND.
 - Rate profile: staff-write. Data classification: R.
 - Pagination: none. Idempotency: required I.
@@ -374,7 +374,7 @@ Every row inherits the common auth/error/validation, pagination, rate and idempo
 
 - Authentication / authorization: S alert.publish_manual; assigned case.
 - Request / response: `PublicationRequest` → `200 PublicAlert or PublicationReceipt`.
-- Validation: recheck suppression/approved media/expiry/area; cannot supply coordinate.
+- Validation: recheck F01 and suppression. Media security applies only when media was supplied. Cannot supply a coordinate or a validity duration. F02 does not approve a TTL. Manual publication still cannot label the warning as authority-verified.
 - Errors beyond common set: 409 INVALID_STATE; 422 PUBLICATION_DENIED.
 - Rate profile: staff-write. Data classification: R input/P-safe output.
 - Pagination: none. Idempotency: required I.

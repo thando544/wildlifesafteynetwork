@@ -29,18 +29,32 @@ Status: **Proposed integrated design**, 2026-12-14. Founder: Thando Mpofu. User-
 
 Authorised rangers have a separate restricted workflow for exceptional incidents that fail that community test. It requires an authenticated staff identity, permission `report.submit_exception`, a recorded reporting purpose, and an audit history row. A ranger role or a staff pool login is not enough by itself. The stored report is restricted. It does not automatically become a public alert and can be published only through the applicable publication and safety policy, which still rechecks suppression. This acceptance does not approve alert lifetimes, evidence retention periods, or ADR 005.
 
-A reporter selects `reported_danger_code`; `assessed_danger_code` is derived from species plus approved assessment rules and can be changed only by authorized review with history. Public `danger_code` is the assessment, labeled unverified/verified, not a direct reporter input. Whether severe self-reports trigger internal triage is F02; they must not suppress a higher assessed risk or automatically generate public emergencies.
+**F02 is Accepted** (Thando Mpofu, 2026-12-16). An eligible community sighting may become a clearly labelled provisional public warning after the automated admission, validation, privacy, and abuse checks pass. Those checks are safety controls. They are not a professional wildlife assessment and must not be described as verification by ZimParks, a ranger, or another wildlife authority.
 
-Publication proposal: Phase 1 uses staff review for report/media release. Community ingest success does not promise immediate publication. A historical upload can be retained for investigation but cannot reset freshness. Returning a generic submission receipt rather than a park-specific publication outcome reduces boundary probing. Abuse budgets apply equally to rejected points.
+Five facts stay in separate fields:
+
+| Fact | Where it lives | Accepted values |
+| --- | --- | --- |
+| Reporter-selected danger | `reported_danger_code` | The reporter's claim |
+| Professionally assessed danger | `assessed_danger_code` | Null until an authorised person records it |
+| Report verification | `verification_status` | `provisional`, then `verified` |
+| Public alert publication | `publication_status` | `published` or `withdrawn` |
+| Public alert expiration | `expiration_status` | `active` or `expired` |
+
+`provisional` means the report is eligible and is waiting for authorised assessment. `verified` means an authorised person has assessed it. `withdrawn` removes a report or warning from active public distribution because it is invalid, unsafe, duplicated, or otherwise unsuitable. `expired` means the public warning period ended. Expiration does not mean the report was false. A still-here or moved-away confirmation does not verify the sighting.
+
+Automated provisional publication requires accepted F01 admission, protected-zone suppression, validated species and required fields, location privacy and public generalisation, media security checks when media is supplied, applicable abuse and rate-limit checks, and a recorded publication decision. Missing media does not skip those checks when media is present, and it is not by itself a reason to refuse a provisional warning.
+
+These parameters stay **Proposed**. No number or wildlife-authority approval is implied: automated publication thresholds, eligible species and danger combinations, provisional validity periods, mandatory staff-review conditions, dispute and contradictory-report handling, provisional renewal, and rules for repeated reports and corroboration.
 
 ## Founder decision queue
 
-**F01 is Accepted.** F02–F13 remain **Proposed / unapproved**. An approval record names Thando, the date, the chosen option, and the scope. Designing a feature is not acceptance of the other rows.
+**F01 and F02 are Accepted.** F03–F13 remain **Proposed / unapproved**. An approval record names Thando, the date, the chosen option, and the scope. Designing a feature is not acceptance of the other rows. Accepting F02 does not accept ADR 005.
 
 | ID | Status | Decision | Approved or still proposed option | Gate |
 | --- | --- | --- | --- | --- |
 | F01 | **Accepted** 2026-12-16 by Thando Mpofu | Community admission versus store-and-suppress, and ranger exceptions | Community sightings only inside approved human reporting zones. Outside points, including protected and suppression zones, are rejected and the rejected GPS is not stored. Suppression wins on overlap. Rangers may file a separate restricted exceptional report outside those zones with authenticated staff identity, `report.submit_exception`, a recorded purpose, and audit history. No automatic public alert. Scope is admission and that ranger workflow only | Phase 1 ingest |
-| F02 | Proposed | Reporter danger, public danger and immediate old publication | Separate claimed/assessed danger; staff-reviewed Phase 1 publication, area grouping/privacy review / instant unverified release after a separate threat review | Public alerts |
+| F02 | **Accepted** 2026-12-16 by Thando Mpofu | Provisional public warnings versus official assessment | Eligible community sightings may publish a labelled provisional warning after automated admission, validation, privacy, and abuse checks. Official assessment stays separate. The warning must not imply ZimParks, ranger, or other authority verification. Danger, verification, publication, and expiration stay separate. Thresholds, species and danger combinations, validity periods, mandatory review, disputes, renewal, and corroboration remain Proposed | Public alerts |
 | F03 | Proposed | Hash verification and JWT/session boundary; refresh races | Dedicated auth pool, Node Argon2id, DB-verifiable opaque access sessions; strict rotation; proposed 5-minute access, 7-day inactivity, 30-day absolute refresh / signed-token verification in DB or replay grace only by separate design | Auth |
 | F04 | Proposed | Role privileges and administrative GPS access | Operation-specific permission matrix; no automatic admin GPS privilege; named scoped investigation and reason | Staff functions |
 | F05 | Proposed | Restricted EXIF retention, upload age, time evidence | 90-day community evidence; quarantine 24h; proposed historical admission cap 30 days; 24-month restricted evidence is still unapproved. F01 allows the ranger path to exist and does not set its retention | Media/location |

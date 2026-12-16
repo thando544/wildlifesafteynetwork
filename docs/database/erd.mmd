@@ -4,7 +4,9 @@
 %% Audit actors/outbox resource IDs intentionally have no FK edges.
 %% See schema.md for full columns, phase boundaries and composite constraints.
 erDiagram
-  alerting_expiration_policies ||--o{ alerting_public_alerts : "expiration_policy_id"
+  alerting_expiration_policies |o--o{ alerting_public_alerts : "expiration_policy_id"
+  alerting_publication_decisions ||--o| alerting_public_alerts : "publication_decision_id"
+  reporting_reports ||--o{ alerting_publication_decisions : "report_id"
   alerting_public_alerts |o--o{ alerting_notifications : "public_alert_id"
   alerting_public_alerts ||--o{ reporting_comments : "public_alert_id"
   alerting_public_alerts ||--o{ reporting_community_verifications : "public_alert_id"
@@ -58,7 +60,8 @@ erDiagram
   ref_public_areas ||--o{ ref_corridor_rules : "public_area_id"
   ref_public_areas ||--o{ tourism_qr_access_points : "public_area_id"
   ref_risk_levels |o--o{ alerting_expiration_policies : "danger_code"
-  ref_risk_levels ||--o{ alerting_public_alerts : "danger_code"
+  ref_risk_levels ||--o{ alerting_public_alerts : "reported_danger_code"
+  ref_risk_levels |o--o{ alerting_public_alerts : "assessed_danger_code"
   ref_risk_levels ||--o{ identity_notification_preferences : "minimum_risk_code"
   ref_risk_levels ||--o{ ref_corridor_rules : "risk_code"
   ref_risk_levels |o--o{ ref_safety_instructions : "risk_code"
@@ -242,6 +245,7 @@ erDiagram
     uuid species_id FK
     text reported_danger_code FK
     text assessed_danger_code FK
+    text verification_status
     text source_code FK
     text admission_path
     text reporting_purpose
@@ -314,12 +318,22 @@ erDiagram
     uuid approved_by FK
   }
 
+  alerting_publication_decisions {
+    uuid id PK
+    uuid report_id FK
+  }
+
   alerting_public_alerts {
     uuid id PK
     uuid report_id FK, UK
+    uuid publication_decision_id FK, UK
     uuid public_area_id FK
     uuid species_id FK
-    text danger_code FK
+    text reported_danger_code FK
+    text assessed_danger_code FK
+    text assessment_state
+    text publication_status
+    text expiration_status
     uuid expiration_policy_id FK
   }
 

@@ -230,11 +230,11 @@ Phase 3. **Fields:** id; qr_access_point_id:uuid? FK tourism.qr_access_points.id
 
 ### reporting.reports
 
-Phase 1. **Fields:** id; submission_ref:uuid UNIQUE; reporter_user_id:uuid? FK identity.users.id; species_id:uuid? FK ref.species.id; species_note:text?; reported_danger_code:text? FK ref.risk_levels.code; assessed_danger_code:text FK ref.risk_levels.code; behavioral_note:text; report_kind:text; source_code:text FK ref.data_sources.code; admission_path:text; reporting_purpose:text?; capture_source:text; observed_at:timestamptz; device_captured_at:timestamptz?; received_at:timestamptz=now(); temporal_class:text; visibility:text; status:text=submitted; publication_outcome:text=pending; policy_id:uuid FK ref.zone_policy_versions.id; idempotency_key:uuid; revision:bigint=1; C; U.
+Phase 1. **Fields:** id; submission_ref:uuid UNIQUE; reporter_user_id:uuid? FK identity.users.id; species_id:uuid? FK ref.species.id; species_note:text?; reported_danger_code:text? FK ref.risk_levels.code; assessed_danger_code:text? FK ref.risk_levels.code; verification_status:text=provisional; behavioral_note:text; report_kind:text; source_code:text FK ref.data_sources.code; admission_path:text; reporting_purpose:text?; capture_source:text; observed_at:timestamptz; device_captured_at:timestamptz?; received_at:timestamptz=now(); temporal_class:text; visibility:text; status:text=submitted; policy_id:uuid FK ref.zone_policy_versions.id; idempotency_key:uuid; revision:bigint=1; C; U.
 
-**Integrity and indexes:** Species or note required; note<=200, behavior1–2000; source sensor iff reporter null; non-sensor requires reported danger. Kind sighting/safety_incident/animal_injury/other/snare/fence_breach; restricted kinds force visibility restricted. capture_source camera/gallery/unknown. temporal live/delayed/historical/unknown; status submitted/under_review/verified/rejected/closed; publication pending/published/not_published_historical/withheld/withdrawn. `admission_path` is `community_human_zone` or `ranger_exception` (**F01 Accepted**). Community path requires a human-zone hit, no suppression hit, null `reporting_purpose`, and a non-ranger source. Ranger exception requires source `ranger`, non-empty `reporting_purpose` (1–500), `visibility = restricted`, and `publication_outcome` withheld at insert. UNIQUE(reporter_user_id,idempotency_key) for community; future sensor idempotency separately designed. Index(reporter_user_id,created_at,id), (status,created_at,id), (species_id), (admission_path,created_at).
+**Integrity and indexes:** Species or note required; note<=200, behavior1–2000; source sensor iff reporter null; non-sensor requires reported danger. Kind sighting/safety_incident/animal_injury/other/snare/fence_breach; restricted kinds force visibility restricted. capture_source camera/gallery/unknown. temporal live/delayed/historical/unknown. Intake `status` is only `submitted` or `closed`. It is not danger, verification, publication, or expiration. `verification_status` is `provisional` or `verified` (**F02 Accepted**). `assessed_danger_code` is null while provisional and required once verified. Verification changes only through an authorised assessment, never through automated checks or community feedback. `admission_path` is `community_human_zone` or `ranger_exception` (**F01 Accepted**). Community path requires a human-zone hit, no suppression hit, null `reporting_purpose`, and a non-ranger source. Ranger exception requires source `ranger`, non-empty `reporting_purpose` (1–500), and `visibility = restricted`. UNIQUE(reporter_user_id,idempotency_key) for community; future sensor idempotency separately designed. Index(reporter_user_id,created_at,id), (verification_status,created_at,id), (species_id), (admission_path,created_at).
 
-**Access and retention:** Own scoped submission receipt; staff headers without coordinates. Community rejects never insert this row or a location row. A ranger exception is stored and audited, and it does not insert `alerting.public_alerts`. Never expose internal id publicly; precise observation timestamps, purpose, and behavior are not automatic public text.
+**Access and retention:** Own scoped submission receipt; staff headers without coordinates. Community rejects never insert this row or a location row. A ranger exception is stored and audited, and it does not insert `alerting.public_alerts`. Never expose internal id publicly. Precise observation timestamps, purpose, and behavior are not automatic public text. The public provisional label must not name ZimParks or a ranger as the verifier.
 
 ### sensitive.report_locations
 
@@ -288,9 +288,9 @@ Phase 1. **Fields:** id; report_id:uuid FK reporting.reports.id; from_status:tex
 
 Phase 1. **Fields:** id; report_id:uuid FK reporting.reports.id; verifier_user_id:uuid FK identity.users.id; outcome:text; assessed_danger_code:text? FK ref.risk_levels.code; notes:text?; C.
 
-**Integrity and indexes:** Outcome confirmed/disputed/rejected/needs_more_evidence; notes<=4000; permission checked; index(report_id,created_at,id). Append-only; update header/revision and history atomically.
+**Integrity and indexes:** The accepted F02 transition is an authorised verifier moving `verification_status` from `provisional` to `verified` and setting `assessed_danger_code`. Notes<=4000. Permission checked. Index(report_id,created_at,id). Append-only. Header, alert assessment state, revision, and history commit together. Dispute, rejection-as-assessment, and contradictory-report outcomes stay Proposed and are not an accepted state.
 
-**Access and retention:** Staff official verification, never equivalent to community votes; notes restricted.
+**Access and retention:** Staff official verification only. Community votes never insert this row and never set `verified`. Notes stay restricted. The public label remains "authorised assessment" and does not claim a named agency unless a later approved field records that agency.
 
 ### reporting.community_verifications
 
@@ -298,7 +298,7 @@ Phase 2. **Fields:** id; public_alert_id:uuid FK alerting.public_alerts.id; user
 
 **Integrity and indexes:** feedback still_here/moved_away; partial UNIQUE(public_alert_id,user_id) WHERE superseded_at IS NULL; index(public_alert_id,created_at,id). Lock current vote and append replacement; deny reporter self-vote through internal mapping.
 
-**Access and retention:** Public approved aggregates only, no contributor IDs/positions/exact times. Retain restricted history; no automatic TTL extension.
+**Access and retention:** Public approved aggregates only, no contributor IDs, positions, or exact times. Retain restricted history. A vote does not verify the report, set `assessed_danger_code`, withdraw a warning, or extend expiration. Renewal rules stay Proposed.
 
 ### reporting.comments
 
@@ -322,15 +322,23 @@ Phase 1. **Fields:** id; species_id:uuid? FK ref.species.id; danger_code:text? F
 
 **Integrity and indexes:** UNIQUE NULLS NOT DISTINCT(species_id,danger_code,version); partial UNIQUE NULLS NOT DISTINCT(species_id,danger_code) WHERE status=active; ttl>0 with approved bounds. Status draft/active/retired; activation requires approval.
 
-**Access and retention:** Staff configuration; per-alert selected version frozen. Candidate 2–4h not seeded until review.
+**Access and retention:** Staff configuration. A selected version can be frozen on an alert only after a validity period is approved. F02 does not approve a duration, so no 2-hour or 4-hour seed is implied. F09 remains the open TTL decision.
+
+### alerting.publication_decisions
+
+Phase 1. **Fields:** id; report_id:uuid FK reporting.reports.id; decision:text; f01_admitted:boolean; suppression_clear:boolean; fields_valid:boolean; privacy_generalised:boolean; media_check:text; abuse_clear:boolean; decided_at:timestamptz=now().
+
+**Integrity and indexes:** `decision` is `publish_provisional` or `do_not_publish`. Each boolean records that the named F02 safeguard was evaluated. `media_check` is `not_applicable`, `passed`, or `failed`. `publish_provisional` requires every boolean true and `media_check` either `not_applicable` or `passed`. No threshold, species-pair, or duration column. Index(report_id, decided_at, id). Append-only.
+
+**Access and retention:** Staff and audit only. The public alert cites the decision id internally and does not expose the check row. A passed decision is not a professional assessment. Ranger exceptional reports are not eligible for `publish_provisional`.
 
 ### alerting.public_alerts
 
-Phase 1. **Fields:** id; report_id:uuid UNIQUE FK reporting.reports.id; public_area_id:uuid FK ref.public_areas.id; species_id:uuid? FK ref.species.id; danger_code:text FK ref.risk_levels.code; expiration_policy_id:uuid FK alerting.expiration_policies.id; headline:text; safe_summary:text; verification_state:text=unverified; status:text=active; observed_window_start:timestamptz; observed_window_end:timestamptz; published_at:timestamptz=now(); expires_at:timestamptz; revision:bigint=1; C; U.
+Phase 1. **Fields:** id; report_id:uuid UNIQUE FK reporting.reports.id; publication_decision_id:uuid UNIQUE FK alerting.publication_decisions.id; public_area_id:uuid FK ref.public_areas.id; species_id:uuid? FK ref.species.id; reported_danger_code:text FK ref.risk_levels.code; assessed_danger_code:text? FK ref.risk_levels.code; expiration_policy_id:uuid? FK alerting.expiration_policies.id; headline:text; safe_summary:text; assessment_state:text=provisional; publication_status:text=published; expiration_status:text=active; observed_window_start:timestamptz; observed_window_end:timestamptz; published_at:timestamptz=now(); expires_at:timestamptz?; revision:bigint=1; C; U.
 
-**Integrity and indexes:** status active/resolved/expired/withdrawn; verification unverified/verified/disputed; window_start<window_end, expires>published at initial release; exact observation expiry checked in transaction. Current and historical protected veto, approved evidence/public area, policy expiry and safe copy required. Index(status,expires_at), (published_at,id), (public_area_id).
+**Integrity and indexes:** `assessment_state` is `provisional` or `verified`. `publication_status` is `published` or `withdrawn`. `expiration_status` is `active` or `expired`. These three are not one status, and none of them is a danger code. Provisional rows have null `assessed_danger_code`. Verified rows require it and match the report. `expires_at` may be null while a validity period is still an unapproved F02 parameter. When a period is later approved, `expires_at` must be after `published_at`. Setting `expiration_status` to `expired` does not change `assessment_state` and does not mean the report was false. Withdrawal does not expire the row and does not verify it. Window start is before window end. Index(publication_status, expiration_status, expires_at), (published_at, id), (public_area_id).
 
-**Access and retention:** Public filtered owner-context view/function only. Internal report_id absent. Area center/radius comes from curated version, no independently computed per-report location. Expired history stays restricted.
+**Access and retention:** Public filtered owner-context view or function only, and only while published and active. The public copy says the warning is provisional unless `assessment_state` is `verified`. It must not attribute verification to ZimParks, a ranger, or another authority. Internal `report_id` is absent. Area center and radius come from the curated public area, not from the device point. Expired and withdrawn history stays restricted.
 
 ### alerting.notifications
 
@@ -450,7 +458,7 @@ Reports: submitted → under_review → verified/rejected → closed; direct sub
 
 Expiration resolution: exact species+danger → species-only → danger-only → global fallback; activation rejects conflicting active policies at the same specificity. Lifetime derives from approved observation time and selected ttl_seconds, not upload time. No applicable policy means no publication. An already elapsed window yields not_published_historical, with no invalid expires_at<=published_at row.
 
-Media is admitted for a scoped own report; immutable original hash and extraction result do not prove capture authenticity. Reviewer approval cannot override protected-zone veto. A report must have at least one approved media derivative before Phase 1 publication under proposed F02; ingest itself can precede upload. Failed storage/database coordination uses orphan cleanup, never a long transaction holding network uploads.
+Media is admitted for a scoped own report. An original hash and an extraction result do not prove the sighting. Reviewer approval cannot override a protected-zone veto. **F02 Accepted:** when media is supplied, provisional publication waits for the media security check. When no media is supplied, that check is `not_applicable` and is not a silent pass of a file that exists. Ingest can precede upload. Failed storage or database coordination uses orphan cleanup, not a long transaction that holds a network upload. Validity periods and mandatory staff review remain Proposed, so this catalog does not store a default TTL.
 
 ## Permission and access-surface matrix
 
