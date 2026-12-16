@@ -32,6 +32,8 @@ Status: **Proposed**. Full field types/nullability/defaults/constraints are in [
 | assessed_danger_code | Server species/policy default or authorized reviewer assessment; source of public danger_code |
 | behavioral_note | Untrusted exact narrative. Public safe_summary is separately generated/moderated, never copied by default |
 | source_code | Derived server capability (community/verified guide/ranger/authority/future sensor). Not a client authority claim |
+| admission_path | F01 Accepted. `community_human_zone` means the point passed human-zone coverage and no suppression overlap. `ranger_exception` is the only stored report that failed that community test |
+| reporting_purpose | Required text for `ranger_exception`, null for community admission. It records why the ranger filed the exceptional report. It is not a public field and it is not a coordinate |
 | capture_source | camera/gallery/unknown; client provenance claim, not proof of live capture |
 | observed_at | Reporter-claimed observation instant; drives freshness only after validation/review |
 | device_captured_at | Device clock claim; may differ from observed_at and may be wrong |
@@ -53,7 +55,7 @@ Status: **Proposed**. Full field types/nullability/defaults/constraints are in [
 | --- | --- |
 | geographic_zones | Stable internal catalog; version rows hold actual geometry/classification. Human/protected/corridor are distinct classes |
 | zone_policy_versions | Complete approved bundle; only one active bundle. Record the bundle used, recheck current suppression before publication |
-| zone_versions.boundary | Authoritative geography polygon. Invalid/empty/SRID-mismatched data cannot activate. Protected coverage wins at boundaries and overlaps |
+| zone_versions.boundary | Authoritative geography polygon. Invalid, empty, or wrong-SRID data cannot activate. F01 Accepted: protected or suppression coverage wins over a human reporting zone on overlap and on the boundary. A failed community test stores no GPS. A ranger exception may store the point only with permission, purpose, and audit, and it is not an automatic public alert |
 | public_areas | Curated safe geography independent of exact wildlife detection. Public /zones returns these, not internal protected-zone polygons |
 | warning_area.center | Approved area centroid/display point. It is generalized, never the reporter's exact fix |
 | warning_radius_m | Radius covering the approved display area; must be positive and conservatively cover that area. Not GPS accuracy, not the old ambiguous grid width, not guaranteed animal range |

@@ -1,6 +1,6 @@
 # ADR 005 — Exact GPS and Anti-Poaching Protection
 
-Status: **Proposed**. Date: 2026-12-14. Decision owner: Thando Mpofu. No founder acceptance recorded.
+Status: **Proposed**. Date: 2026-12-14. Decision owner: Thando Mpofu. No founder acceptance of this ADR is recorded. F01, recorded below, was accepted on 2026-12-16 and does not accept the rest of this ADR.
 
 ## Context
 
@@ -12,11 +12,13 @@ Precise locations, repeated generalized warnings, timestamps, photographs and co
 
 ## Options considered
 
-Client geofence/rounding; server grid snapping alone; authoritative admission plus controlled fixed-area publication and evidence isolation. Recommend the last; no policy here is Accepted.
+Client geofence/rounding; server grid snapping alone; authoritative admission plus controlled fixed-area publication and evidence isolation. The last remains the recommendation. Only the F01 admission rules below are Accepted. Publication, retention, and evidence-handling rules in this ADR stay Proposed.
 
 ## Recommended decision
 
-Community submission is admitted only if the claimed position is covered by an active approved human-zone version and by no active protected/suppression version. ST_Covers includes boundaries: any protected boundary/overlap vetoes admission. No spatial service or valid policy bundle means 503 and no accepted report. Rejected coordinates are not persisted; return generic REPORT_NOT_PERMITTED without zone names or match reasons. Staff protected-zone operational ingest is disabled pending F01; it cannot become public by a staff override.
+**Accepted as F01 (Thando Mpofu, 2026-12-16).** A community submission is admitted only when the claimed position is covered by an active approved human reporting zone and by no active protected or suppression zone. `ST_Covers` includes the boundary, so any protected overlap vetoes community admission. A missing spatial service or policy bundle still means 503 and no accepted report. A rejected community coordinate is not persisted. The client receives generic `REPORT_NOT_PERMITTED` without a zone name or match reason.
+
+The same acceptance requires a separate ranger workflow for exceptional incidents that fail the community test, including protected zones. The caller must be an authenticated staff user holding `report.submit_exception`. The report stores `admission_path = ranger_exception` and a non-empty `reporting_purpose`, and the insert writes an audit row. Visibility is restricted. Insert does not create a public alert. Later publication still has to pass the current publication and safety policy, including protected-zone suppression. A staff session without that permission cannot use this path.
 
 Store admitted exact device position only in sensitive.report_locations. Put original EXIF position/timestamp, device capture evidence and extractor provenance in sensitive.media_evidence; original bytes live in a private quarantined bucket. Evidence is untrusted, never a location proof. Disagreement creates review state, not silent coordinate replacement. Missing EXIF is allowed; failed extraction or mismatch blocks automatic publication until reviewed. Historical reports are accepted only within the proposed policy age limit but do not create live alerts once the observation-based alert window has elapsed.
 
@@ -30,7 +32,7 @@ Audit exact location and original-evidence access with actor/session, reason, ob
 
 ## Operational implications
 
-Proposed retention: community exact/evidence 90 days, restricted operational evidence 24 months only if F01 approved, audit at least 24 months; failed/unattached quarantine 24 hours. Legal holds need explicit reason/expiry and reviewed process. Deletion covers database evidence, objects, derived caches and backup expiry; restores reapply deletion markers before serving.
+Retention periods remain Proposed under F05. F01 authorizes storing an accepted ranger exceptional point. It does not approve how long that point is kept. The current proposal is still community exact evidence for 90 days, restricted operational evidence for 24 months, audit for at least 24 months, and failed or unattached quarantine for 24 hours. Legal holds need an explicit reason, expiry, and a reviewed process. Deletion covers database evidence, objects, derived caches, and backup expiry. Restores reapply deletion markers before serving.
 
 ## Database implications
 
@@ -50,10 +52,10 @@ Client-authoritative zones; coordinate rounding as sufficient privacy; public or
 
 ## Open questions
 
-F01 staff exception/rejected evidence; F02 publication approval, grouping, minimum precision; F05 original retention and historical age limit; wildlife-authority approval for sensitive-species handling.
+F01 is Accepted for community rejection without retained GPS, suppression-over-inclusion, and the audited ranger exceptional workflow. Still open: F02 publication approval, grouping, and minimum precision; F05 original retention and historical age limit; wildlife-authority approval for sensitive-species handling.
 
 ## Approval requirements
 
-Founder approves policy conflicts with the old baseline; qualified wildlife/privacy reviewers approve release and retention rules before public launch.
+F01 is the only accepted portion: community human-zone admission, suppression precedence, no retained rejected GPS, and the audited ranger exceptional workflow. The remainder of this ADR stays Proposed. Qualified wildlife and privacy reviewers still have to approve release and retention rules before public launch.
 
 Related: [decision register](README.md), [architecture](../architecture.md), [schema](../schema.md), [product requirements](../../product/requirements.md).

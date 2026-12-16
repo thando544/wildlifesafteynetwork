@@ -8,7 +8,7 @@ Status: **Proposed integrated design**, 2026-12-14. Founder: Thando Mpofu. User-
 | --- | --- | --- |
 | PR01 / 1 | Wildlife reports | Registered active users submit species or unknown-species note, reporter danger, behavioral note, exact device point, accuracy, observation/device-capture times and media provenance. Server stamps receipt/source. Reporter claims and assessed danger remain separate; no client can claim official verification |
 | PR02 / 1 | Camera, gallery, delayed media | Camera/gallery/unknown provenance is a claim. Record server upload time, device time, EXIF time/offset and extractor status; classify live/delayed/historical/unknown using versioned policy. Missing metadata is not fraud; EXIF is not proof |
-| PR03 / 1 | Human-zone admission | Server-side PostGIS checks approved active human-zone versions; examples Chinotimba, Mkhosana, Aerodrome, town centre, transit roads and lodge perimeters are candidates, not seeded surveyed polygons. Protected Zambezi/Victoria Falls parks and other suppression zones veto overlaps/boundaries. Mobile decisions have no authority |
+| PR03 / 1 | Human-zone admission | **F01 accepted 2026-12-16.** Community submissions are admitted only inside an approved active human reporting zone. Protected and other suppression coverage vetoes overlap, including the boundary. Rejected community coordinates are not stored. Authorised rangers have a separate exceptional workflow outside those zones: authenticated staff identity, `report.submit_exception`, a recorded purpose, and an audit row. That workflow does not publish an alert by itself. Place names such as Chinotimba, Mkhosana, Aerodrome, town centre, transit roads and lodge perimeters remain candidate labels, not seeded polygons. Mobile decisions have no authority |
 | PR04 / 1 | Failure behavior and zone governance | Invalid/unapproved geometries cannot activate; published versions immutable. Missing policy/PostGIS outage rejects admission with 503; geometric denial uses generic 422 without identifying a park or nearest border. No report is accepted on failed spatial validation |
 | PR05 / 1 | Dual-layer privacy | Restricted exact point/evidence and independent fixed public warning area, safe landmark, radius, assessed danger and expiry. No raw coordinates, EXIF, internal report/staff ids or movement paths in public responses/events. A generalized centroid is named warning_area.center, never original latitude/longitude |
 | PR06 / 1 | Media and metadata | Quarantine originals privately; extract untrusted metadata, compare GPS/time with claimed evidence, decode/re-encode and strip derivatives, scan and moderate before release. No public original URLs. Review visual landmarks as well as EXIF. Public text is sanitized/generated |
@@ -25,7 +25,9 @@ Status: **Proposed integrated design**, 2026-12-14. Founder: Thando Mpofu. User-
 
 ## Admission, danger and publication are separate decisions
 
-Proposed community behavior: deny outside-human and protected-zone submissions before persistence, with identical generic error shape. This intentionally differs from the old store-everything/suppress-publication design; approval F01 is required. Staff operational reporting outside human zones remains **disabled in the proposal** until an explicit exception is approved. Never interpret staff role as permission to publish park sightings.
+**F01 is Accepted** (Thando Mpofu, 2026-12-16). Community users may submit sightings only inside approved human-occupied reporting zones. A submission outside those zones, including a protected or other suppression zone, is rejected and the rejected exact GPS is not retained. When polygons overlap, protected-zone suppression wins over permitted-zone inclusion, including on the boundary. The denial is a generic error and does not name the zone.
+
+Authorised rangers have a separate restricted workflow for exceptional incidents that fail that community test. It requires an authenticated staff identity, permission `report.submit_exception`, a recorded reporting purpose, and an audit history row. A ranger role or a staff pool login is not enough by itself. The stored report is restricted. It does not automatically become a public alert and can be published only through the applicable publication and safety policy, which still rechecks suppression. This acceptance does not approve alert lifetimes, evidence retention periods, or ADR 005.
 
 A reporter selects `reported_danger_code`; `assessed_danger_code` is derived from species plus approved assessment rules and can be changed only by authorized review with history. Public `danger_code` is the assessment, labeled unverified/verified, not a direct reporter input. Whether severe self-reports trigger internal triage is F02; they must not suppress a higher assessed risk or automatically generate public emergencies.
 
@@ -33,23 +35,23 @@ Publication proposal: Phase 1 uses staff review for report/media release. Commun
 
 ## Founder decision queue
 
-All rows are **Proposed / unapproved**. Approval records must name Thando, date, chosen option and scope. “Design the feature” is not acceptance of these choices.
+**F01 is Accepted.** F02–F13 remain **Proposed / unapproved**. An approval record names Thando, the date, the chosen option, and the scope. Designing a feature is not acceptance of the other rows.
 
-| ID | Conflict or decision | Recommended option / alternative | Gate |
-| --- | --- | --- | --- |
-| F01 | Human-only admission vs old store-and-suppress; staff exceptions | Reject inadmissible community submissions without retaining GPS; no staff outside-zone exception yet / separately authorized restricted operational route | Phase 1 ingest |
-| F02 | Reporter danger, public danger and immediate old publication | Separate claimed/assessed danger; staff-reviewed Phase 1 publication, area grouping/privacy review / instant unverified release after a separate threat review | Public alerts |
-| F03 | Hash verification and JWT/session boundary; refresh races | Dedicated auth pool, Node Argon2id, DB-verifiable opaque access sessions; strict rotation; proposed 5-minute access, 7-day inactivity, 30-day absolute refresh / signed-token verification in DB or replay grace only by separate design | Auth |
-| F04 | Role privileges and administrative GPS access | Operation-specific permission matrix; no automatic admin GPS privilege; named scoped investigation and reason | Staff functions |
-| F05 | Restricted EXIF retention, upload age, time evidence | 90-day community evidence; quarantine 24h; proposed historical admission cap 30 days; 24-month restricted evidence only if staff exception approved / shorter retention or no originals | Media/location |
-| F06 | Native PostgreSQL 17/PostGIS 3.5 | Maintained pinned native ARM64 build and restore rehearsal / approved alternative platform/version | Platform |
-| F07 | Migration tool and baseline | Pinned dbmate, private ledger, immutable checksums and exact adoption assertions / node-pg-migrate with same safeguards | Migrations |
-| F08 | Legacy inactive/verified booleans and missing profile data | Preserve legacy fields pending approved data review; no fabricated statuses/timestamps/profile labels | Identity conversion |
-| F09 | 12-hour old expiry vs 2–4-hour candidate | Versioned species/danger policy, observation-based and no historical republish; choose actual TTLs with wildlife authority | Alerts |
-| F10 | Corridor “after 18:00” rule and seasonal periods | Scoped advisory per corridor/mode, approved calendar, Africa/Harare; no claim of law; choose end time, start inclusivity, seasons and approved issuer | Corridors |
-| F11 | Visitor contribution scope / emergency authority claims | Read-only visitors initially; verified operators get no ranger powers; emergency UI reports only evidenced provider states | Phase 3 |
-| F12 | Rate/replay/retention/consented subscription budgets | Shared atomic limiter; proposed replay 24h and public-area subscriptions; exact request location transient, no background location history | Distributed services |
-| F13 | Public identifier, versions and offline policy | Own submission_ref vs public alert-id feedback target; versioned HTTP/events; explicit deprecation window and offline TTL approved before clients ship | API clients |
+| ID | Status | Decision | Approved or still proposed option | Gate |
+| --- | --- | --- | --- | --- |
+| F01 | **Accepted** 2026-12-16 by Thando Mpofu | Community admission versus store-and-suppress, and ranger exceptions | Community sightings only inside approved human reporting zones. Outside points, including protected and suppression zones, are rejected and the rejected GPS is not stored. Suppression wins on overlap. Rangers may file a separate restricted exceptional report outside those zones with authenticated staff identity, `report.submit_exception`, a recorded purpose, and audit history. No automatic public alert. Scope is admission and that ranger workflow only | Phase 1 ingest |
+| F02 | Proposed | Reporter danger, public danger and immediate old publication | Separate claimed/assessed danger; staff-reviewed Phase 1 publication, area grouping/privacy review / instant unverified release after a separate threat review | Public alerts |
+| F03 | Proposed | Hash verification and JWT/session boundary; refresh races | Dedicated auth pool, Node Argon2id, DB-verifiable opaque access sessions; strict rotation; proposed 5-minute access, 7-day inactivity, 30-day absolute refresh / signed-token verification in DB or replay grace only by separate design | Auth |
+| F04 | Proposed | Role privileges and administrative GPS access | Operation-specific permission matrix; no automatic admin GPS privilege; named scoped investigation and reason | Staff functions |
+| F05 | Proposed | Restricted EXIF retention, upload age, time evidence | 90-day community evidence; quarantine 24h; proposed historical admission cap 30 days; 24-month restricted evidence is still unapproved. F01 allows the ranger path to exist and does not set its retention | Media/location |
+| F06 | Proposed | Native PostgreSQL 17/PostGIS 3.5 | Maintained pinned native ARM64 build and restore rehearsal / approved alternative platform/version | Platform |
+| F07 | Proposed | Migration tool and baseline | Pinned dbmate, private ledger, immutable checksums and exact adoption assertions / node-pg-migrate with same safeguards | Migrations |
+| F08 | Proposed | Legacy inactive/verified booleans and missing profile data | Preserve legacy fields pending approved data review; no fabricated statuses/timestamps/profile labels | Identity conversion |
+| F09 | Proposed | 12-hour old expiry vs 2–4-hour candidate | Versioned species/danger policy, observation-based and no historical republish; choose actual TTLs with wildlife authority | Alerts |
+| F10 | Proposed | Corridor “after 18:00” rule and seasonal periods | Scoped advisory per corridor/mode, approved calendar, Africa/Harare; no claim of law; choose end time, start inclusivity, seasons and approved issuer | Corridors |
+| F11 | Proposed | Visitor contribution scope / emergency authority claims | Read-only visitors initially; verified operators get no ranger powers; emergency UI reports only evidenced provider states | Phase 3 |
+| F12 | Proposed | Rate/replay/retention/consented subscription budgets | Shared atomic limiter; proposed replay 24h and public-area subscriptions; exact request location transient, no background location history | Distributed services |
+| F13 | Proposed | Public identifier, versions and offline policy | Own submission_ref vs public alert-id feedback target; versioned HTTP/events; explicit deprecation window and offline TTL approved before clients ship | API clients |
 
 ## Retention and offline handling
 

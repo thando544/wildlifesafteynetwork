@@ -77,7 +77,7 @@ Fields are required unless `?`; `[]` is an array. Nested named types are closed 
 | AssistanceReceipt | {id:Id,status:requested/transmission_pending/transmitted/acknowledged/dispatch_confirmed/resolved/cancelled/failed,confirmation_source:none/provider/authorized_staff,updated_at:Time}; id is public_ref, no assumed service reception |
 | StaffReportQuery | PageQuery + {status?:report state,source_code?:approved source}; scopes from session |
 | StaffReport | {id:Id,status:string,source_code:string,reported_danger_code:Danger|null,assessed_danger_code:Danger,observed_at:Time,received_at:Time,temporal_class:live/delayed/historical/unknown,review_summary:string,revision:int}; internal id permitted only R surface, no exact coordinate |
-| StaffCreateReport | CreateReport + {visibility:public_candidate/restricted}; report_kind may include snare/fence_breach only for restricted. Server chooses staff source, human-zone admission still mandatory pending F01 |
+| StaffCreateReport | CreateReport + {reporting_purpose:text 1–500}. F01 Accepted: this body is only the ranger exceptional path outside a community human zone. Server sets source ranger, admission_path ranger_exception, and visibility restricted. The client cannot choose a public coordinate or force an alert |
 | OfficialVerification | {outcome:confirmed/disputed/rejected/needs_more_evidence,assessed_danger_code?:Danger,notes?:text<=4000,expected_revision:int}; no public note echo |
 | PublicationRequest | {action:publish/withdraw,reason_code:string,expected_revision:int}; no geometry or expiry override bypass; policy selects expiration |
 | PublicationReceipt | {status:withheld/withdrawn,revision:int}; staff-only reason may be logged, not public |
@@ -112,9 +112,9 @@ Every row inherits the common auth/error/validation, pagination, rate and idempo
 
 ### POST /api/v1/reports
 
-- Authentication / authorization: U; active account, community admission only.
+- Authentication / authorization: U; active account. F01 Accepted: community admission only.
 - Request / response: `CreateReport` → `201 SubmissionReceipt`.
-- Validation: V-report; server policy; species/danger active; no staff source override.
+- Validation: V-report; point must lie in an approved human reporting zone and in no protected or suppression zone. Overlap is a denial. Rejected coordinates are not stored. Species and danger must be active. The client cannot set a staff source or a reporting purpose.
 - Errors beyond common set: 422 REPORT_NOT_PERMITTED; 503 GEO_UNAVAILABLE; 409 IDEMPOTENCY_CONFLICT.
 - Rate profile: report-write. Data classification: S input; O output.
 - Pagination: none. Idempotency: required I.
@@ -352,13 +352,13 @@ Every row inherits the common auth/error/validation, pagination, rate and idempo
 
 ### POST /api/v1/staff/reports
 
-- Authentication / authorization: S report.submit_restricted; human-zone only until F01.
+- Authentication / authorization: S `report.submit_exception`. Authenticated staff identity. F01 Accepted. A community token cannot call this route.
 - Request / response: `StaffCreateReport` → `201 StaffReport`.
-- Validation: same admission veto; source derived; snare/fence breach restricted; revision history.
-- Errors beyond common set: 422 REPORT_NOT_PERMITTED; 503 GEO_UNAVAILABLE.
+- Validation: the point must fail community human-zone admission, including protected overlap. Purpose required. Source derived as ranger. Visibility forced to restricted. No public alert row. Snare and fence breach stay restricted. Revision history starts here.
+- Errors beyond common set: 422 REPORT_NOT_PERMITTED when the point is actually inside an approved human zone with no suppression overlap, or when purpose is missing; 503 GEO_UNAVAILABLE.
 - Rate profile: report-write. Data classification: S input/R output.
 - Pagination: none. Idempotency: required I.
-- Audit: staff_report.submitted.
+- Audit: `staff_report.exception_submitted`, including actor, permission, and purpose. No coordinate in the audit payload.
 
 ### POST /api/v1/staff/reports/:id/verifications
 

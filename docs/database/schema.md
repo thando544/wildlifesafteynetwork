@@ -230,11 +230,11 @@ Phase 3. **Fields:** id; qr_access_point_id:uuid? FK tourism.qr_access_points.id
 
 ### reporting.reports
 
-Phase 1. **Fields:** id; submission_ref:uuid UNIQUE; reporter_user_id:uuid? FK identity.users.id; species_id:uuid? FK ref.species.id; species_note:text?; reported_danger_code:text? FK ref.risk_levels.code; assessed_danger_code:text FK ref.risk_levels.code; behavioral_note:text; report_kind:text; source_code:text FK ref.data_sources.code; capture_source:text; observed_at:timestamptz; device_captured_at:timestamptz?; received_at:timestamptz=now(); temporal_class:text; visibility:text; status:text=submitted; publication_outcome:text=pending; policy_id:uuid FK ref.zone_policy_versions.id; idempotency_key:uuid; revision:bigint=1; C; U.
+Phase 1. **Fields:** id; submission_ref:uuid UNIQUE; reporter_user_id:uuid? FK identity.users.id; species_id:uuid? FK ref.species.id; species_note:text?; reported_danger_code:text? FK ref.risk_levels.code; assessed_danger_code:text FK ref.risk_levels.code; behavioral_note:text; report_kind:text; source_code:text FK ref.data_sources.code; admission_path:text; reporting_purpose:text?; capture_source:text; observed_at:timestamptz; device_captured_at:timestamptz?; received_at:timestamptz=now(); temporal_class:text; visibility:text; status:text=submitted; publication_outcome:text=pending; policy_id:uuid FK ref.zone_policy_versions.id; idempotency_key:uuid; revision:bigint=1; C; U.
 
-**Integrity and indexes:** Species or note required; note<=200, behavior1–2000; source sensor iff reporter null; non-sensor requires reported danger. Kind sighting/safety_incident/animal_injury/other/snare/fence_breach; restricted kinds force visibility restricted. capture_source camera/gallery/unknown. temporal live/delayed/historical/unknown; status submitted/under_review/verified/rejected/closed; publication pending/published/not_published_historical/withheld/withdrawn. UNIQUE(reporter_user_id,idempotency_key) for community; future sensor idempotency separately designed. Index(reporter_user_id,created_at,id), (status,created_at,id), (species_id).
+**Integrity and indexes:** Species or note required; note<=200, behavior1–2000; source sensor iff reporter null; non-sensor requires reported danger. Kind sighting/safety_incident/animal_injury/other/snare/fence_breach; restricted kinds force visibility restricted. capture_source camera/gallery/unknown. temporal live/delayed/historical/unknown; status submitted/under_review/verified/rejected/closed; publication pending/published/not_published_historical/withheld/withdrawn. `admission_path` is `community_human_zone` or `ranger_exception` (**F01 Accepted**). Community path requires a human-zone hit, no suppression hit, null `reporting_purpose`, and a non-ranger source. Ranger exception requires source `ranger`, non-empty `reporting_purpose` (1–500), `visibility = restricted`, and `publication_outcome` withheld at insert. UNIQUE(reporter_user_id,idempotency_key) for community; future sensor idempotency separately designed. Index(reporter_user_id,created_at,id), (status,created_at,id), (species_id), (admission_path,created_at).
 
-**Access and retention:** Own scoped submission receipt; staff headers without coordinates. Never expose internal id publicly; precise observation timestamps/behavior are not automatic public text.
+**Access and retention:** Own scoped submission receipt; staff headers without coordinates. Community rejects never insert this row or a location row. A ranger exception is stored and audited, and it does not insert `alerting.public_alerts`. Never expose internal id publicly; precise observation timestamps, purpose, and behavior are not automatic public text.
 
 ### sensitive.report_locations
 
@@ -250,7 +250,7 @@ Phase 1. **Fields:** report_id:uuid PK/FK reporting.reports.id; zone_version_id:
 
 **Integrity and indexes:** Composite PK; policy copy allow/deny/none and allow/suppress; report and zone version must share policy bundle via trigger/function; index(zone_version_id). Report FK CASCADE.
 
-**Access and retention:** Restricted evidence; no public hit names/ids. No denied community report is stored.
+**Access and retention:** Restricted evidence; no public hit names/ids. A denied community point creates no report and no hit. An accepted ranger exception records the matched versions, including a suppression hit, so later publication can recheck F01.
 
 ### reporting.report_media
 
@@ -458,6 +458,7 @@ Media is admitted for a scoped own report; immutable original hash and extractio
 | --- | --- | --- |
 | Anonymous/public read | Active alert, public area/corridor/guide/contact/operator projection | No base grants, exact points, historical feed or internal report/staff ids |
 | Authenticated self-service | Own submission/profile/preferences/session/feedback/comment operations | Actor from live token; no caller actor id |
+| report.submit_exception | Ranger exceptional report outside community zones | Authenticated staff identity plus this permission. Requires reporting_purpose and audit. Restricted visibility. No automatic public alert. Not implied by administrator |
 | report.review / report.verify | Staff report review/official verification | Current permission and scoped report; no GPS in list |
 | report.read_sensitive_location / report.read_media_evidence | Explicit investigative read | Staff SQL role, actor permission, scope, reason and successful audit commit |
 | moderation.review | Resolve comments/media/abuse cases | Edited comments pending; no privileged evidence by default |

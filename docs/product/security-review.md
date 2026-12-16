@@ -9,7 +9,7 @@ Status: **Proposed recommendations / unresolved approvals**. No live security co
 | Public vs staff | Separate restricted pools, live token-derived actor, assigned-case/location permission | Auth-process compromise can access its scoped credentials; prove role and cross-user denial (ADR001/002/004) |
 | Passwords/sessions | Auth-only verifier function, Argon2id, opaque access tokens, strict refresh families | Race/lost response tradeoff needs F03; actual Argon2 and limiter load tests |
 | Exact GPS | sensitive-only base storage and audited explicit read | Audit commit before response; no exact fields in logs/DTOs/events/offline; DBA remains privileged |
-| Protected suppression | Authoritative versioned PostGIS admission and release veto | Reject boundary/overlap; missing/invalid geometry or service failure closes ingest; F01 staff exception unresolved |
+| Protected suppression | F01 Accepted. Community admission requires a human zone and loses to suppression on overlap. Rejected community GPS is not stored. Ranger exceptions need `report.submit_exception`, purpose, and audit, and they do not auto-publish | Missing or invalid geometry, or a geospatial outage, still closes ingest. Test that a staff token without the exception permission cannot store an outside point, and that an accepted ranger report has no public alert |
 | Public generalisation | Fixed safe areas, coarse time, curated landmarks, review/grouping | Repeated reports may still reveal patterns; anti-triangulation and species-specific release review F02 |
 | EXIF/privacy | Untrusted restricted evidence, no original public URL, stripped derivatives | Missing EXIF ≠ fraudulent; metadata match ≠ true; decode bombs/visual landmarks need tests |
 | Media storage | Private quarantine/original buckets, scoped upload, current-state media resolution | Orphans, signed-link lifetime and CDN revocation; no blanket public-read originals |
@@ -39,7 +39,7 @@ D identifiers refer to the unchanged Milestone 002 report. “Proposed resolutio
 | D11 rotation/family and registration session mismatch | ADR003 family/generation rows; registration uniform202 and verification workflow, no implicit session. JWT→opaque change F03 |
 | D12 ERD nullability/lifecycle | Rebuilt ERD follows FK nullability and uniqueness; report-location/profile/preferences child existence is0..1 unless use case enforces otherwise |
 | D13 old observation vs expiry | Already elapsed observation window yields no live alert; configurable expiry policy F09 |
-| D14 suppression precedence | Proposed admission rejects all disallowed community points with generic error; no public protected/restricted outcome distinction; staff exception F01 |
+| D14 suppression precedence | F01 Accepted. Community denials stay generic and store no GPS. Suppression wins on overlap. Ranger exceptional reports are a separate audited write and are not public alerts |
 | D15 width vs radius | PublicArea.warning_radius_m is reviewed coverage radius; old precision_meters grid-width meaning archived |
 | D16 proximity without location storage | Chosen safe-area subscriptions and transient foreground checks; no invented home GPS; F12 |
 | D17 coordinate text/key filters | Allowlisted evidence projections and moderation/visual review; regex alone not a privacy guarantee |
@@ -51,7 +51,7 @@ D identifiers refer to the unchanged Milestone 002 report. “Proposed resolutio
 
 | Old baseline | New requirement | Proposed treatment / gate |
 | --- | --- | --- |
-| Store park/outside reports then suppress | Reporting only within human areas | Admission rejection and no denied-GPS storage; any operational exception F01 |
+| Store park/outside reports then suppress | Reporting only within human areas | F01 Accepted 2026-12-16. Community rejection stores no GPS. Ranger exceptional reports are restricted, audited, and not automatic public alerts. ADR 005 remains Proposed |
 | Ignore reporter risk | Reporter-selected danger | Store claimed risk separately; public assessment remains controlled F02 |
 | Immediate unverified public release | Strong anti-tracking/media evidence controls | Phase1 staff-reviewed release; immediate release alternative needs explicit wildlife threat review F02 |
 | Only device point, EXIF discarded | Retain original EXIF GPS/time as restricted evidence | Sensitive media_evidence + private original store; retention F05 |
@@ -66,4 +66,4 @@ D identifiers refer to the unchanged Milestone 002 report. “Proposed resolutio
 
 No application tests, database queries, backup, image build, manifest refresh, migrations or live privilege tests were performed for this milestone. PostGIS source documentation was consulted; no runnable native image was certified. Existing legacy findings are historical evidence, not newly measured state.
 
-The proposed entity/DTO/event design is reviewable and internally checked, but source/image pinning, privacy policy thresholds, user-data mappings, shared-limiter/replay operations, wildlife-content approvals and provider agreements remain gates in F01–F13. Founder approval is needed to change ADR status, and separate deployment authorization is needed to execute migrations or platform changes. Neither is inferred from this documentation request.
+The proposed entity, DTO, and event design is reviewable. F01 is Accepted for community admission and the ranger exceptional workflow. Source and image pinning, privacy thresholds, user-data mappings, shared rate limits, wildlife-content approvals, and provider agreements remain gates in F02–F13. ADR 001–008 stay Proposed. Founder approval is still required to change an ADR status, and a separate authorization is required before any migration or platform change. Recording F01 does not authorize either.

@@ -13,7 +13,7 @@ Milestone 002.1, 2026-12-14. All decisions are **Proposed**; none is Accepted. T
 | [007](007-migration-adoption.md) | Migration Tooling and Legacy Database Adoption | Proposed |
 | [008](008-http-realtime.md) | HTTP API and Real-Time Event Security | Proposed |
 
-[Founder decision queue](../../product/requirements.md#founder-decision-queue) records unresolved product choices F01–F13. [Security review](../../product/security-review.md) maps the older reconciliation findings D01–D20. Approving one ADR does not silently approve linked product policies or authorize deployment.
+[Founder decision queue](../../product/requirements.md#founder-decision-queue): **F01 is Accepted** (Thando Mpofu, 2026-12-16) for community human-zone admission and the separate ranger exceptional workflow. F02–F13 stay unresolved. [Security review](../../product/security-review.md) maps the older reconciliation findings D01–D20. Accepting F01 does not accept ADR 005 or any other ADR, and it does not authorize deployment.
 
 Read order: [verified reconciliation](../reconciliation-report.md) → [requirements](../../product/requirements.md) → [architecture](../architecture.md) → ADRs → [schema](../schema.md)/[dictionary](../data-dictionary.md)/[ERD](../erd.mmd) → [HTTP](../../api/http-v1.md)/[WebSockets](../../api/websocket-v1.md) → [roadmap](../../product/implementation-roadmap.md).
 

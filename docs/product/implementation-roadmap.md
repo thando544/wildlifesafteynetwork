@@ -1,10 +1,10 @@
 # WSN implementation roadmap — proposed gates
 
-Status: **Proposed**, Milestone 002.1. No work below is authorized merely by appearing here. All ADRs remain Proposed; [founder decisions](requirements.md#founder-decision-queue) and [security review](security-review.md) precede implementation. Documentation is not deployed functionality.
+Status: **Proposed**, Milestone 002.1. No work below is authorized merely by appearing here. **F01 is Accepted** for community human-zone admission and the ranger exceptional workflow. All ADRs remain Proposed. [F02–F13](requirements.md#founder-decision-queue) and the [security review](security-review.md) still precede implementation. Documentation is not deployed functionality.
 
 ## Foundation prerequisites (before Phase 1)
 
-1. Founder reviews ADR001–008, F01–F09/F12–F13 and unresolved legacy mappings; assign wildlife-policy/security/operations reviewers.
+1. Founder reviews ADR001–008 and the still-open decisions F02–F09 and F12–F13, plus unresolved legacy mappings. F01 is already Accepted and is not a substitute for those reviews. Assign wildlife-policy, security, and operations reviewers.
 2. Select an exact maintainable native ARM64 PostgreSQL17/PostGIS3.5 candidate, verify source/image provenance, back up and rehearse restore while preserving the original volume. No platform change and schema conversion in one blind step.
 3. Approve dedicated migration/owner/runtime identities and verified baseline fingerprint. Build and test separate empty and legacy adoption paths. No fabricated historical ledger or boolean mappings.
 4. Implement controlled migrations only after separate execution authorization. Tests must reject partial/mismatched legacy state, preserve UUIDs/timestamps and deny app superuser/owner privileges.
@@ -12,13 +12,13 @@ Status: **Proposed**, Milestone 002.1. No work below is authorized merely by app
 
 ## Phase 1 — Core Safety MVP
 
-Requirements PR01–07, PR09, PR11, PR15–16. Human-zone geofencing; protected-zone veto; community reporting; camera/gallery upload and delayed evidence classification; restricted exact/EXIF storage and safe derivatives; separate reported/assessed danger; independently approved public warning areas; configurable expiration; reviewed walking/cycling/driving safety cards; essential public/staff boundaries.
+Requirements PR01–07, PR09, PR11, PR15–16. F01 Accepted: community reports only inside approved human zones; suppression wins on overlap; rejected community GPS is not stored. Ranger exceptional reports outside those zones require `report.submit_exception`, a purpose, and audit, and they do not automatically publish. Also in this phase: camera and gallery upload, delayed evidence classification, restricted exact and EXIF storage, safe derivatives, separate reported and assessed danger, independently approved public warning areas, configurable expiration, reviewed walking, cycling, and driving safety cards, and the public versus staff boundary.
 
 Persistence: ref catalogs/zone-policy versions/public areas/guides/expiry policies; approved identity/session tables; reports/locations/media/evidence/checks/status/official verification; basic report/media moderation cases and assignments; active alerts; audit. No need for comments, operator, emergency or sensor tables to ship Phase1. Phase1 moderation cases omit the later comment-target FK until Phase2; visitor/operator recipient columns/FKs wait for Phase3. Preserve named referential dependencies rather than creating later tables only to satisfy placeholders.
 
 HTTP: reports/own receipts/media; active alerts/public zones/safety guides/public contacts; auth/session operations; scoped staff reports/review/publication/location reads; basic moderation/audit. Public realtime wildlife events are not a Phase1 requirement; existing system.status scaffold remains distinct. Expiration filtering and a reliable state transition job are required now, even if the lifecycle UI comes later.
 
-Tests/gates: outside-human/protected boundary overlap fixtures, holes/invalid polygons and geospatial outage; spoofed device/EXIF/capture clocks; missing EXIF and historical age; public exact-field denial; derivative GPS/visual leak review; report/media idempotency and rollback; review concurrency; role/actor spoofing; audit-commit failure; old observation cannot renew TTL; expiry at read time when scheduler delayed; approved guide offline expiry; restore and least-privilege tests. No real protected polygon is invented; wildlife authority provides/reviews sources. Release needs F01/F02/F05/F09 and qualified guidance approval.
+Tests and gates: outside-human and protected overlap fixtures, including a point that sits in both and must be rejected for a community caller with no stored GPS; holes, invalid polygons, and geospatial outage; a ranger exception that persists only with permission, purpose, and an audit row and that creates no public alert; a staff caller without `report.submit_exception` who is refused; spoofed device, EXIF, and capture clocks; missing EXIF and historical age; public exact-field denial; derivative GPS and visual leak review; report and media idempotency and rollback; review concurrency; role and actor spoofing; audit-commit failure; an old observation that cannot renew TTL; expiry at read time when the scheduler is delayed; approved guide offline expiry; restore and least-privilege tests. No real protected polygon is invented; the wildlife authority supplies and reviews sources. Release still needs F02, F05, F09, and qualified guidance approval. F01 is already Accepted and does not by itself authorize the release.
 
 ## Phase 2 — Community and Corridors
 
