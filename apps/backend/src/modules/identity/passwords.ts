@@ -51,7 +51,7 @@ export function createCredentialCandidate(policy: ScreeningPolicy) {
   const passwords = buildPasswords({
     profile: approvedProfile, derive: nodeArgon2id, workload: candidateWorkload, blocklist,
   }, parseApprovedVerifier);
-  return { passwords, updates, snapshot: candidateWorkload.snapshot };
+  return { passwords, blocklist: Object.freeze(blocklist), updates, snapshot: candidateWorkload.snapshot };
 }
 
 /** Isolated evaluation and dependency tests only. Never use for application credentials. */

@@ -1,12 +1,14 @@
 # ADR 002 — Password Storage and Authentication Boundary
 
-Status: **Proposed**. Date: 2026-12-14. Decision owner: Thando Mpofu. Only Package A and the 003.11 hashing design below are approved.
+Status: **Proposed**. Date: 2026-12-14. Decision owner: Thando Mpofu. Approval is limited to Package A, the 003.11 hashing design and the 003.12 local screening requirements below.
 
 **Package A · 003.9 · 2026-12-17:** Founder approved Argon2id preference, private PHC-style verifiers intended for `identity.password_credentials`, bounded asynchronous operation, exact 15–128 Unicode character / 512 UTF-8 byte policy without composition rules or truncation, injectable common/compromised-password screening and conservative invalidation on replacement. [Implemented and tested in isolation](../002-identity-access.md#isolated-password-credentials--0039).
 
 **Founder-approved hashing design · 003.11 · 2026-12-17:** Native asynchronous Node.js `crypto.argon2`, Argon2id v19 **B only**: 32,768 KiB (32 MiB), three passes, one lane, fresh 16-byte random salt, 32-byte tag, canonical unpadded PHC encoding. Neither alternative cost profiles nor a fallback implementation are accepted by the approved path. This supersedes the earlier algorithm and cost recommendations, **not** the rest of this ADR.
 
-**Not approved:** production activation, exact runtime/image release, deployment limits, a screening provider, dataset, license, freshness or update policy, persistence, database privileges, HTTP or account workflows, sessions or tokens. See the [provider decision and repeat measurements](../../backend/password-blocklist-decision.md) and [implemented credential boundary](../002-identity-access.md#approved-hashing-boundary--00311).
+**Founder-approved screening requirements · 003.12:** Local membership only, authenticated offline updates, no external transmission of plaintext passwords, explicit denial when screening is unavailable and low resource consumption. The [signed screening evaluation](../../backend/screening-00312.md) met lookup targets. The historical Django resource matched only 48 entries by length and is not sufficient production coverage.
+
+**Not approved:** production activation, exact runtime/image release, deployment limits, production dataset and licensing, freshness window, signing and recovery operations, persistence, database privileges, HTTP or account workflows, sessions or tokens. See the [implemented credential boundary](../002-identity-access.md#approved-hashing-boundary--00311).
 
 ## Context
 

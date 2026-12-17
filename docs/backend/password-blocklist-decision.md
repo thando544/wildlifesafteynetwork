@@ -1,5 +1,7 @@
 # Password screening · founder decision, 003.11
 
+**003.12 update:** Local screening, authenticated offline updates, no plaintext transmission and fail-closed creation are approved. See [signed provider, measured results and operating procedure](screening-00312.md). The evaluated historical validator data is insufficient by itself. The following describes the earlier decision point and synthetic fixture, not the current signed store.
+
 17 December 2026 · **Provider and operating policy undecided.** [ADR 002](../database/decisions/002-authentication-boundary.md) remains Proposed. The founder approved native Argon2id profile B and PHC encoding, not a dataset, production budget, registration workflow or deployment.
 
 **Recommendation:** qualify an exact local index with authenticated offline updates. Keep provider traffic out of the request path and fail generation closed without a verified, sufficiently current snapshot. Do not require a working blocklist to verify an existing password. The [implemented boundary](../database/002-identity-access.md#approved-hashing-boundary--00311) ships empty.

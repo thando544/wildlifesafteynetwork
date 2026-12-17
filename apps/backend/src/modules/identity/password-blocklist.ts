@@ -32,7 +32,8 @@ export function createLocalScreening({ maxAgeMs, now = Date.now }: ScreeningPoli
       && index.publishedAtMs >= 0 && age >= 0 && age < maxAgeMs;
   }
 
-  async function change(source: LocalPasswordIndex | undefined, rollback: boolean): Promise<IndexUpdate> {
+  async function change(source: LocalPasswordIndex | undefined, rollback: boolean,
+    commit?: () => void): Promise<IndexUpdate> {
     if (updating) return "busy";
     updating = true;
     try {
@@ -48,8 +49,9 @@ export function createLocalScreening({ maxAgeMs, now = Date.now }: ScreeningPoli
       });
       if (!fresh(candidate) || await candidate.verifyIntegrity() !== true || !fresh(candidate)
           || source.revision !== revision || source.publishedAtMs !== publishedAtMs) return "rejected";
-      // No await between checking the staged snapshot and publishing it.
-      previous = rollback ? undefined : active;
+      // Synchronous commit or throw. A durable store never exposes rollback.
+      commit?.();
+      previous = rollback || commit ? undefined : active;
       active = candidate;
       if (!rollback) highWater = revision;
       return rollback ? "rolled_back" : "activated";
@@ -79,7 +81,7 @@ export function createLocalScreening({ maxAgeMs, now = Date.now }: ScreeningPoli
   return {
     blocklist,
     updates: Object.freeze({
-      install: (source: LocalPasswordIndex) => change(source, false),
+      install: (source: LocalPasswordIndex, commit?: () => void) => change(source, false, commit),
       rollback: () => change(previous, true),
     }),
   };
