@@ -1,0 +1,4 @@
+# Local environment files at any depth, including environment-specific variants.
+.env
+.env.*
+*.env
