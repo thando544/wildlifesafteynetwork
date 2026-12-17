@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { createLogger } from "../src/core/logger/index.ts";
 import { createDatabase } from "../src/infrastructure/database/index.ts";
 import { parseDatabaseConfig } from "../src/infrastructure/database/config.ts";
+import { startBackend } from "../src/server.ts";
 
-// Never pass the raw URL to the driver: connection options could redirect it.
 function isolatedSettings(input) {
   try {
     const url = new URL(input);
@@ -43,16 +44,29 @@ test("integration guard rejects non-test targets, owner logins and connection ov
   assert.equal(isolatedSettings(base + "wsn_test").WSN_DB_NAME, "wsn_test");
 });
 
+function iamSettings(input) {
+  const settings = isolatedSettings(input);
+  if (settings.WSN_DB_NAME !== "wsn_iam_test") throw new Error("IAM verification requires wsn_iam_test");
+  return settings;
+}
+
+test("IAM rehearsal refuses other test databases before initializing the pool", () => {
+  const local = `postgresql://wsn_app:${randomUUID()}@127.0.0.1:5432/`;
+  assert.throws(() => iamSettings(local + "other_test"), /requires wsn_iam_test/);
+  assert.equal(iamSettings(local + "wsn_iam_test").WSN_DB_NAME, "wsn_iam_test");
+});
+
 const target = process.env.WSN_TEST_DATABASE_URL;
-test("isolated PostgreSQL: real readiness, single-session commit, rollback and reuse", {
+const live = {
   skip: target ? false : "No WSN_TEST_DATABASE_URL supplied; no PostgreSQL connection attempted",
   timeout: 25_000,
-}, async () => {
-  const settings = isolatedSettings(target);
+};
+
+test("isolated PostgreSQL: real readiness, single-session commit, rollback and reuse", live, async () => {
+  const settings = iamSettings(target);
   const database = createDatabase(settings, "test");
   try {
     assert.equal(await database.checkReadiness(), true);
-    // Session-local state only. No tables, DDL, records or migrations are needed.
     const read = async sql => {
       const [row] = await sql`
         SELECT pg_catalog.pg_backend_pid() AS pid,
@@ -78,5 +92,65 @@ test("isolated PostgreSQL: real readiness, single-session commit, rollback and r
     throw new Error("Isolated PostgreSQL checks failed; review runtime restrictions and test setup");
   } finally {
     await database.close();
+  }
+});
+
+test("isolated PostgreSQL: restricted identity, nested rejection, SQL errors and timeouts", live, async () => {
+  const database = createDatabase({
+    ...iamSettings(target), WSN_DB_QUERY_TIMEOUT_MS: "750", WSN_DB_ACQUIRE_TIMEOUT_MS: "150",
+  }, "test");
+  try {
+    await database.transaction(async sql => {
+      const [row] = await sql`
+        SELECT current_database() AS db, session_user AS login, current_user AS effective,
+               system_user AS authenticated,
+               current_setting('transaction_read_only') AS read_only
+      `;
+      assert.equal(row.db, "wsn_iam_test");
+      assert.equal(row.login, "wsn_app");
+      assert.equal(row.effective, "wsn_app");
+      assert.equal(row.authenticated, "scram-sha-256:wsn_app");
+      assert.equal(row.read_only, "on");
+      await assert.rejects(database.transaction(async () => {}), /Nested transactions/);
+      assert.equal(await database.checkReadiness(), false);
+    });
+    assert.equal(await database.checkReadiness(), true);
+    await assert.rejects(database.transaction(sql => sql`SELECT 1 / 0`), error => error.code === "22012");
+    assert.equal(await database.checkReadiness(), true);
+    await assert.rejects(database.transaction(sql => sql`SELECT pg_catalog.pg_sleep(3)`),
+      error => ["QUERY_TIMEOUT", "57014"].includes(error.code));
+    assert.equal(await database.checkReadiness(), true);
+  } catch {
+    throw new Error("Isolated PostgreSQL identity, transaction or timeout assertion failed");
+  } finally {
+    await database.close();
+  }
+});
+
+test("isolated PostgreSQL: real HTTP readiness, drain and closed pool", live, async () => {
+  const settings = iamSettings(target);
+  const logs = [];
+  let database;
+  const runtime = await startBackend(
+    { host: "127.0.0.1", port: 0, mode: "test" }, settings,
+    createLogger({ write: line => logs.push(line) }),
+    (env, mode) => database = createDatabase(env, mode),
+  );
+  try {
+    const origin = `http://127.0.0.1:${runtime.server.address().port}`;
+    for (const [path, status] of [["/health/live", "ok"], ["/api/v1/health", "ready"]]) {
+      const response = await fetch(origin + path, { headers: { connection: "close" } });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { data: { status } });
+    }
+    assert.ok(!logs.join("").includes(settings.WSN_DB_PASSWORD));
+    assert.doesNotMatch(logs.join(""), /wsn_app|wsn_iam_test|postgresql:|SELECT /);
+    const ending = runtime.shutdown();
+    assert.equal(await database.checkReadiness(), false);
+    await ending;
+    assert.equal(runtime.server.listening, false);
+    await assert.rejects(database.transaction(async () => {}), /closing/);
+  } finally {
+    await runtime.shutdown();
   }
 });

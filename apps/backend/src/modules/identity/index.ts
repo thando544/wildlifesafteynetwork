@@ -1,10 +1,15 @@
-export type AccountStatus = "pending" | "active" | "suspended" | "deactivated";
+import { isAccessProof } from "./authentication.js";
 
-export interface Account {
-  readonly id: string;
-  readonly status: AccountStatus;
-  readonly credentialVersion: bigint;
-}
+export {
+  accountIneligibility, isSessionCurrent, sessionIneligibility, transitionAccount,
+  type Account, type AccountStatus, type Session,
+} from "./lifecycle.js";
+export {
+  authenticateCredentials, authenticateSession, AuthenticationUnavailable, createSessionLifecycle, isAccessProof,
+  publicAuthenticationStatus,
+  type AuthenticationDecision, type AuthenticationEvidence, type AuthenticationSubject,
+  type CredentialVerifier, type SessionResolver, type SessionStore,
+} from "./authentication.js";
 
 export interface PrivateProfile {
   readonly userId: string;
@@ -13,26 +18,6 @@ export interface PrivateProfile {
   readonly bio: string | null;
   readonly locality: string | null;
   readonly accountKind: "individual" | "organization";
-}
-
-export interface Session {
-  readonly userId: string;
-  readonly credentialVersion: bigint;
-  readonly createdAt: Date;
-  readonly idleExpiresAt: Date;
-  readonly absoluteExpiresAt: Date;
-  readonly revokedAt: Date | null;
-}
-
-export function isSessionCurrent(account: Account, session: Session, now: Date): boolean {
-  return account.status === "active"
-    && account.id === session.userId
-    && account.credentialVersion > 0n
-    && account.credentialVersion === session.credentialVersion
-    && session.revokedAt === null
-    && session.createdAt <= now
-    && now < session.idleExpiresAt
-    && session.idleExpiresAt <= session.absoluteExpiresAt;
 }
 
 export interface PermissionRepository {
@@ -46,17 +31,18 @@ export class PermissionCheckUnavailable extends Error {
   }
 }
 
+export function isPermissionCode(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/.test(value);
+}
+
 export function bindPermissionCheck(repository: PermissionRepository, permission: string) {
-  if (typeof permission !== "string" || !/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/.test(permission)) {
-    throw new TypeError("Invalid permission code");
-  }
+  if (!isPermissionCode(permission)) throw new TypeError("Invalid permission code");
 
   return async (proof: unknown): Promise<boolean> => {
-    if (!(proof instanceof Uint8Array) || proof.byteLength !== 32) return false;
+    if (!isAccessProof(proof)) return false;
     try {
       return await repository.hasPermission(proof, permission) === true;
     } catch {
-    
       throw new PermissionCheckUnavailable();
     }
   };

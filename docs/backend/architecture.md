@@ -1,6 +1,6 @@
 # WSN backend architecture
 
-## Current foundation — Milestone 003.2
+## Current foundation — Milestone 003.4
 
 From `apps/backend` on Node 24, run `npm ci`, `npm run typecheck`, `npm test`, then `npm run dev` for local development or `npm run build` followed by `npm start` for compiled JavaScript. The build replaces `dist/`. Only `src/**/*.ts` is authoritative. The API-only Dockerfile and Compose service do not provision or connect to PostgreSQL. Compose binds to localhost and checks liveness, not readiness.
 
@@ -15,6 +15,8 @@ From `apps/backend` on Node 24, run `npm ci`, `npm run typecheck`, `npm test`, t
 
 The installed **Postgres.js 4.3.0** (`postgres`) supports bound template parameters, a bounded lazy pool, separate queue/connect/query timeouts, query cancellation and callback transactions. The existing IAM adapter already used its tag syntax. A second driver is unnecessary.
 
+**Authentication:** Every runtime pool now sets `require_auth: "scram-sha-256"`. The driver refuses a startup exchange without SCRAM, including a server accepting the requested user via `trust`. This requirement is not an environment toggle. A password field alone did not guarantee that the server checked it. SCRAM proves login identity; it neither encrypts subsequent SQL traffic nor confers application permissions. Verified TLS and independent privilege checks remain necessary.
+
 `src/infrastructure/database/` contains the composition boundary (`index.ts`), Zod settings (`config.ts`), the restricted-session probe (`health.ts`) and the scoped repository capability (`transaction.ts`). `src/server.ts` creates at most one runtime pool. Only the readiness callback reaches Express. The import check keeps the driver inside database infrastructure. Repositories accept `RepositorySql`, own their parameterized SQL and map results to typed values. The IAM helper adapter is **not mounted** or granted access.
 
 **Configuration names:** `WSN_DB_RUNTIME_APPROVED`, `WSN_DB_HOST`, `WSN_DB_PORT`, `WSN_DB_NAME`, `WSN_DB_USER`, `WSN_DB_PASSWORD`, `WSN_DB_POOL_MAX`, `WSN_DB_ACQUIRE_TIMEOUT_MS`, `WSN_DB_QUERY_TIMEOUT_MS`, `WSN_DB_IDLE_TIMEOUT_MS`, `WSN_DB_TLS`. Supply these through the process environment, separately from local HTTP `.env` settings. Never use previous credentials. No fallback database URL, user, host, database, port or password. TLS verifies the certificate and host by default; disabling TLS is only permitted on loopback in development/test.
@@ -23,7 +25,29 @@ The installed **Postgres.js 4.3.0** (`postgres`) supports bound template paramet
 
 **Readiness and lifecycle:** Missing, invalid or disabled configuration, driver failure, rejected session, timeout and shutdown produce a sanitized 503 while HTTP is available. Concurrent requests share an in-flight probe, never a cached success. The deadline is the smaller of three seconds and the combined acquisition and query limits; expiration requests cancellation. Driver queue/connect limits bound acquisition. Driver query cancellation and PostgreSQL statement and idle-transaction timeouts bound work. On shutdown, stop accepting HTTP and new database work, drain HTTP for up to ten seconds, then end the pool once with a three-second limit. The process deadline remains fifteen seconds.
 
-**Transactions:** `transaction(work)` uses `begin("read only", ...)` and checks the session on the leased connection before handing the callback a scoped tag. Await every statement. Success commits; failure rolls back and preserves the original callback failure even if rollback fails. Postgres.js releases the lease in `finally`. Nested transactions, escaped tags and new queries after shutdown are rejected. There is no raw client, write surface or automatic migration runner in the API. See [verification](verification.md) for test prerequisites. No live database was modified for this milestone.
+**Transactions:** `transaction(work)` uses `begin("read only", ...)` and checks the session on the leased connection before handing the callback a scoped tag. Await every statement. Success commits; failure rolls back and preserves the original callback failure even if rollback fails. Postgres.js releases the lease in `finally`. Nested transactions, escaped tags and new queries after shutdown are rejected. There is no raw client, write surface or automatic migration runner in the API.
+
+### Isolated verification boundary
+
+Milestone 003.3 used `wsn_iam_test`, created from `template0` on the existing PostgreSQL 17.12 server. It has independent application schemas and data, **not** a separate cluster: roles and authentication configuration are shared. The [manual rehearsal](../../apps/backend/scripts/rehearse-iam.mjs) uses `wsn_owner` only for SQL migration/verification and owner fixtures, never for backend requests. Runtime fixtures and Postgres.js use `wsn_app`. The normal application remains disabled for database access by default; `WSN_TEST_DATABASE_URL` belongs only to the integration suite.
+
+The shared Homebrew server uses `trust` for the socket and loopback. The observed denials prove privileges **as the selected role**, not password verification. Its configuration remains unchanged. The hardened driver is incompatible with that authentication setup by design.
+
+Milestone 003.4 uses a different cluster, initialized from scratch with no application objects. The [SCRAM verifier](../../apps/backend/scripts/verify-scram.mjs) uses a private peer-authenticated operator socket for setup and an IPv4 loopback listener for the restricted test login. It checks ordered HBA rules, password outcomes and PostgreSQL's `SYSTEM_USER` independently of the application configuration. Only the child test suite receives `WSN_TEST_DATABASE_URL`. No normal application opt-in, migrations, grants or changes to shared credentials occur. See [evidence and reproduction](verification.md#milestone-0034--2026-12-17).
+
+### Runtime access proposal — not approved or implemented
+
+Keep all clients behind the API. Inject only the database capability required by a use case. Public and staff operations should use independent, bounded pools and credentials with separately enforced database rights. Do not select an execution identity from client input or elevate the public connection. Review the combined connection budget before adding pools.
+
+- **Public reads:** define the fields, spatial precision and publication states safe for anonymous browsing, including F02 provisional warnings. Exclude source reports, reporter identity and precise locations.
+- **Community submissions:** separate authenticated submission from public reads and from staff review or publication. Resolve actor and admission evidence server-side under F01/F03. Specify the ranger exception separately.
+- **Staff:** enumerate permitted actions and scope per operation. Decide which approvals and audit evidence are prerequisites. Staff access must not imply unrestricted data access.
+- **Sensitive locations:** require a distinct decision on purpose, precision, approval, disclosure logging and expiry. Super Admin status alone must not reveal precise coordinates.
+- **IAM:** decide how identity and session evidence is verified and revoked and how to provision the founder securely. Limit results to what the caller needs; do not expose credential stores.
+- **Audit:** define trusted actor/request attribution, write atomicity, failure handling, read access and retention independently of the database service login.
+- **Migrations:** keep ownership and deployment credentials outside the API, with no runtime path to assume the owner.
+
+Before implementation, approve the operation-to-identity mapping, database enforcement mechanism, negative permission tests and credential lifecycle. No final grants, role names or execution policies follow from this proposal. F01–F03 and D21 remain Accepted; ADR 001–008 remain Proposed.
 
 ## Historical implementation notes
 

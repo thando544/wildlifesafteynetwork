@@ -71,7 +71,6 @@ export function startBackend(
   try {
     database = initialize(env, config.mode);
   } catch {
-    // Liveness is independent of configuration or driver failure.
     logger.error({ event: "database.initialization_failed" });
   }
   if (!database) return startServer(config, { logger });

@@ -22,6 +22,7 @@ export function createDatabase(
       database: config.database,
       user: config.user,
       password: config.password,
+      require_auth: "scram-sha-256",
       ssl: config.tls === "verify-full" ? { rejectUnauthorized: true } : false,
       min: 0,
       max: config.max,

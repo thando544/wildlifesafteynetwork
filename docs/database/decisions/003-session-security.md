@@ -2,6 +2,8 @@
 
 Status: **Proposed**. Date: 2026-12-14. Decision owner: Thando Mpofu. No founder acceptance recorded.
 
+**Implementation note · 003.7:** The [session lifecycle](../002-identity-access.md#session-contract) checks caller-independent account and session facts against supplied deadlines and an injectable clock. Creation, revocation and invalidation use an injected store contract, tested with fixtures only. No lifetime, access/refresh format, rotation, replay policy or production store has been selected. The proposed `identity.refresh_tokens` below is not a Migration 002 table; that package models both token kinds in `identity.session_tokens`.
+
 ## Context
 
 The original auth_sessions row stored one refresh hash, with rotation optional and no family or reuse history.

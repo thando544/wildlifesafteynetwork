@@ -118,6 +118,7 @@ test("one lazy pool receives explicit bounds in driver seconds and PostgreSQL mi
   assert.equal(options.idle_timeout, 15.5);
   assert.equal(options.connection.statement_timeout, 1800);
   assert.equal(options.connection.default_transaction_read_only, true);
+  assert.equal(options.require_auth, "scram-sha-256");
   assert.equal(options.debug, false);
   assert.equal(options.onnotice, false);
   assert.equal(options.ssl.rejectUnauthorized, true);

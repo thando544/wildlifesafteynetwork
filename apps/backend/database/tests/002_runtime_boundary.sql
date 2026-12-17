@@ -7,6 +7,20 @@ BEGIN
        OR SESSION_USER <> 'wsn_app' OR current_setting('wsn.test_suite', true) IS DISTINCT FROM 'iam_002' THEN
         RAISE EXCEPTION 'Requires isolated IAM test database, test sentinel and runtime login';
     END IF;
+    IF pg_catalog.has_database_privilege(CURRENT_USER, current_database(), 'CREATE')
+       OR pg_catalog.pg_has_role(CURRENT_USER, 'wsn_owner', 'SET')
+       OR EXISTS (
+           SELECT 1 FROM pg_catalog.pg_namespace
+           WHERE nspname IN ('public', 'identity', 'ref', 'reporting', 'sensitive', 'alerting', 'audit', 'api')
+             AND pg_catalog.has_schema_privilege(CURRENT_USER, oid, 'CREATE')
+       ) THEN
+        RAISE EXCEPTION 'Runtime has schema creation or owner capabilities';
+    END IF;
+    BEGIN
+        CREATE SCHEMA iam_runtime_denial_fixture;
+        RAISE EXCEPTION 'Runtime could create a persistent schema';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
     BEGIN
         PERFORM password_hash FROM identity.password_credentials WHERE false;
         RAISE EXCEPTION 'Runtime could read credential columns';
@@ -50,7 +64,6 @@ BEGIN
         RAISE EXCEPTION 'Runtime could write audit attribution';
     EXCEPTION WHEN insufficient_privilege THEN NULL;
     END;
-    -- Lack of schema USAGE can mask a routine grant; check EXECUTE independently.
     IF EXISTS (
         SELECT 1 FROM pg_catalog.pg_proc AS routine
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = routine.pronamespace

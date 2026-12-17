@@ -1,6 +1,6 @@
 # Milestone 002 · Identity and access management
 
-**Implementation for review, not applied.** Migration 001 is reported complete on Homebrew PostgreSQL 17.12, `wsn_dev`. No database connection, SQL execution, authentication endpoint, role provisioning, release or approval is implied by this package.
+**Migration package for review, not deployment approval.** Migration 001 is reported complete on `wsn_dev`. Migration 002 has been [rehearsed in isolation](../backend/database-authorization-verification.md); this does not assert its application to development or production. The 003.7 and 003.9 application domains below require no database connection or schema change.
 
 Review the **[complete migration](../../apps/backend/database/migrations/002_identity_access.sql)** and **[complete read-only verifier](../../apps/backend/database/verification/002_identity_access.sql)** together. These files are the versioned source, not copies embedded in documentation. [001 architecture](architecture/001-database-architecture.md), [dictionary](architecture/003-data-dictionary.md), [security design](architecture/004-security-and-rbac.md) and [founder register](../product/requirements.md#founder-decision-queue) remain the reference proposals and decisions.
 
@@ -104,6 +104,66 @@ erDiagram
     identity_users |o..o{ audit_events : actor_user_id
 ```
 
+## Authentication and session lifecycle · 003.7
+
+**Implemented in the [identity module](../../apps/backend/src/modules/identity/index.ts), not exposed over HTTP.** The [account lifecycle](../../apps/backend/src/modules/identity/lifecycle.ts) accepts the following transitions only. A transition returns a new account with the same UUID and a security version advanced once. No transition grants permissions, provisions an administrator, records email verification or authorizes the caller to make the change.
+
+- `pending` (awaiting verification) → `active`, `disabled` or `deactivated`.
+- `active` → `suspended`, `disabled` or `deactivated`.
+- `suspended` → `active`, `disabled` or `deactivated`.
+- `disabled` → `deactivated` only. `deactivated` has no outgoing transition.
+
+Self-transitions and unknown states are rejected. This is an application guard, not a new SQL constraint or a recovery policy. Migration 002 supports only `pending`, `active`, `suspended` and `deactivated`. **`disabled` is a separate domain-only denial**; do not persist or alias it without an approved mapping. Use `deactivated`, not a fabricated deletion state. Only active accounts are eligible. Reactivation does not revive a prior session. A future adapter must reconcile the version returned by the existing status/email and credential triggers, not advance it twice.
+
+### Trusted inputs and decisions
+
+The [authentication boundary](../../apps/backend/src/modules/identity/authentication.ts) accepts trusted server dependencies, not identity claims. `CredentialVerifier` is a per-attempt closure: it performs verification outside this module and supplies an account only on success. Unknown accounts and invalid credentials return `null`. `SessionResolver` must verify the presented proof's binding, purpose, lifetime and revocation on each lookup and return fresh account/session `AuthenticationEvidence` or `null`. A shape check on the existing 32-byte input is not verification or approval of a token format. Never wrap an HTTP body, query, actor ID or role claim in a resolver.
+
+`authenticateCredentials` and `authenticateSession` return an internal `AuthenticationDecision`. Success contains only an `AuthenticationSubject` with the user ID. Internal denials distinguish invalid credentials, ineligible, suspended or disabled accounts, invalid proof, revoked session, invalidated version and expired session. `publicAuthenticationStatus` collapses every denial to `rejected`; never serialize the internal reason or evidence. Thrown dependency failures and unusable clocks raise `AuthenticationUnavailable` without the original diagnostic. Public response parity, timing controls and rate limits still require an approved transport and production verifier.
+
+### Session contract
+
+`createSessionLifecycle(store, now)` injects a `SessionStore` and clock. No production store, expiry worker or token issuer exists. These are internal commands for an independently authorized caller, not proof of ownership.
+
+- `create` requires fresh verification and explicit idle/absolute deadlines, with creation before idle and idle no later than absolute. No lifetime defaults. The store must atomically recheck the active account and expected version before confirming creation. A stale write must not authenticate the caller.
+- `validate` resolves each time. The dates must be valid, the subject must match, and the positive credential versions must agree. Revocation is terminal. Expiration is evaluated at use, including equality with either deadline, independently of cleanup.
+- `revoke` targets one session. `invalidateAll` targets the account's sessions. Cause `account` invalidates all existing sessions without itself disabling the account; `credential_change` requires the store to reflect a new account version so old snapshots fail. Neither operation changes credentials here. A future durable adapter must make committed invalidation visible to subsequent reads, serialize conflicting writes and preserve audit history.
+- [Authorization](../backend/database-authorization-architecture.md#application-authorization-boundary--0036) shares one trusted lookup with session authentication, then separately checks exact grants, ownership and scope. No prior authentication result is accepted in place of live proof.
+
+**Tested with injected dependencies:** [18 deterministic tests](../../apps/backend/tests/authentication.test.mjs) exercise the state graph, minimal subject, generic public denials, expiry, revocation, invalidation, conditional creation, malformed evidence, outages, forged claims and subsequent authorization. The full offline run passed all 54 previous tests and 18 new tests; three separately gated live PostgreSQL tests did not run. No claim of real credential verification, durable writes, transactional race protection or live PostgreSQL validation follows.
+
+## Approved hashing boundary · 003.11
+
+**Design approved, deployment disabled.** [createCredentialCandidate](../../apps/backend/src/modules/identity/passwords.ts) requires the stable Node 24 line from 24.7.0 and native asynchronous `crypto.argon2`. The package and lockfile record the same engine range. Construction checks the runtime independently of package-manager warnings. For a compiled preflight from `apps/backend` run `node --input-type=module -e 'import { assertCredentialRuntime } from "./dist/modules/identity/argon2id.js"; assertCredentialRuntime()'` against the actual build output. Pin an approved security-patched release before deployment. No runtime upgrade, HTTP startup dependency or automatic fallback.
+
+Both generation and verification are confined to canonical **Argon2id v19, m=32768 KiB, t=3, p=1, 16-byte salt, 32-byte tag**. The approved parser rejects A and C before scheduling work. An exact B match requires no rehash; unsupported storage cannot be silently converted. The generic comparison and cost-upgrade helpers below are for evaluation only. The committed-replacement rule still applies.
+
+Compose the candidate once per process with an explicit screening age policy. Only the credential service needs `passwords`; keep `updates` separate and restricted to a future trusted operator. `snapshot()` contains aggregate metrics. Candidate services share a single module-local controller in the current single-process Node design: two active, two FIFO waiters, immediate overflow, 1,000 ms total including screening. A cancelled caller does not release an in-flight slot. These limits are **deployment candidates**. Additional processes or worker isolates would need an aggregate capacity plan.
+
+[LocalPasswordIndex](../../apps/backend/src/modules/identity/password-blocklist.ts) defines a replaceable, trusted local index. It must bind revision, publication instant, integrity proof and exact membership to the same immutable content. `install` checks increasing revisions, freshness and explicit integrity success. Updates serialize; a failed update retains the last fresh snapshot. Explicit rollback revalidates the immediate predecessor and does not lower the revision high-water mark. Neither revision state nor an index is persisted. A lookup spanning activation or expiry fails closed. Generation cannot use a prior `validate` result as proof. Typed policy results are `accepted`, `invalid`, `blocked` and `screening_unavailable`; overload and deadline failures remain distinct internal exceptions.
+
+No default snapshot, dataset, provider, age or license exists. See the [founder decision, remaining trust requirements and measured results](../backend/password-blocklist-decision.md). Nothing is mounted in HTTP, authorization, session issuance or PostgreSQL.
+
+## Isolated password credentials · 003.9
+
+**Historical evaluation.** Package A established self-describing PHC verifiers intended for `identity.password_credentials`. The following comparison interface is retained for tests and benchmarks; use the narrower 003.11 design above for future integration. See [ADR 002 for the measured comparison and reproduction steps](decisions/002-authentication-boundary.md#evaluation-evidence--0039).
+
+[createPasswords](../../apps/backend/src/modules/identity/passwords.ts) takes a trusted evaluation profile, asynchronous `Argon2id` implementation, shared workload controller and optional `PasswordBlocklist`. Nothing is mounted in the server or re-exported to other features. Use no client-selected verifier, cost, actor or adapter.
+
+- `validate` and `generate` require 15–128 Unicode scalar values and at most 512 UTF-8 bytes. Reject nonstrings and unpaired surrogates. Count supplementary characters once and combining marks separately, not grapheme clusters. Preserve exact UTF-8 input, including spaces; no trimming, case folding, normalization, composition rules or truncation. Equivalent-looking spellings can differ. Verification uses the same interpretation.
+- Generation always performs its own screening. `contains` receives a transient SHA-256 **local membership lookup only**, not plaintext or a storage verifier. Treat that lookup as sensitive; never log or transmit it. Only explicit `false` permits generation. Missing, failing or ambiguous providers return `screening_unavailable`; a match returns `blocked`. No production list is supplied. Verification does not depend on re-screening already enrolled passwords. A future provider needs approved coverage, freshness and privacy controls.
+- `generate` returns the encoded verifier **only inside the private credential boundary**. Never serialize this result. [PHC validation](../../apps/backend/src/modules/identity/argon2id.ts) limits input to 128 characters, exact ASCII Argon2id v19, ordered `m,t,p` fields and one of the three complete review tuples (KiB/passes/lanes: 19456/2/1, 32768/3/1, 65536/3/1). Require a random 16-byte salt and 32-byte tag in canonical unpadded Base64, with exact re-encoding. Reject alternate or duplicate fields, excessive costs and malformed or noncanonical bytes before invoking the KDF. The SQL CHECK alone cannot do this.
+- `verify` compares equal-length tags using `timingSafeEqual`. A mismatch returns `verified: false`; invalid trusted storage or a failed adapter is unavailable, not a mismatch. `forAccount` binds a private, same-lookup account snapshot and verifier to the existing `CredentialVerifier` closure. `authenticateCredentials` still checks eligibility and returns only a minimal subject or denial. No privilege, ownership, session or role is implied. A future authoritative version/status recheck must precede issuance; do not hold a database lease during hashing.
+- `rehashStatus` distinguishes unsupported, current and upgrade. Unsupported algorithms, versions, lanes and widths cannot be verified or automatically converted. Compare only supported profiles, never suggest a downgrade. A successful comparison can flag `needsRehash` but does not write anything. A future committed replacement, **including a cost-only upgrade**, advances `credential_version` through `credentials_invalidate`; older session snapshots must fail. Never bypass the trigger or increment a second time.
+
+### Workload and verification
+
+[createPasswordWorkload](../../apps/backend/src/modules/identity/password-workload.ts) requires explicit per-instance limits: 1–4 active jobs, 0–32 FIFO waiters, 1–60,000 ms including queue time. These are evaluation guardrails, not deployment settings. Share one controller per process across screening, generation and verification; four simultaneous profile C derivations alone could use 256 MiB, before runtime overhead. No global state or database access. Snapshots contain counts, high-water marks and wait times only.
+
+`timeoutMs` can shorten the budget. Overflow, deadline, cancellation and dependency failure have distinct sanitized internal outcomes. Pending cancellations are removed immediately. An active caller can stop waiting; the local provider receives an abort signal and late screening cannot start hashing. Native work cannot be interrupted by this adapter: **capacity stays occupied until actual settlement**, even after timeout. A hung dependency can exhaust capacity but cannot create unlimited replacement work. The controller is neither a distributed limiter nor a dedicated worker pool. Mutable message and derived buffers are cleared after use; JavaScript strings, library copies and process memory cannot be guaranteed erased.
+
+**Verified offline, 2026-12-17:** [13 credential tests](../../apps/backend/tests/credentials.test.mjs) and [7 workload tests](../../apps/backend/tests/password-workload.test.mjs) passed. Full suite: 95 discovered, 92 passed (72 previous + 20 new), 0 failed, 3 existing live PostgreSQL tests skipped with no test URL. Strict typecheck, import boundaries, isolated production build and lint passed. Compiled liveness and discovery 200, readiness 503 with database disabled, users/login probes 404; SIGTERM and SIGINT each stopped cleanly with exit 0. No real account, persistence, production blocklist, database or public authentication workflow was tested.
+
 ## Authorization and audit semantics
 
 `identity.has_permission(access_proof bytea, requested_code text) → boolean` is a **private SQL invoker function**. It accepts a candidate 32-byte opaque access proof, not a UUID, actor assertion or role. It hashes the proof inside PostgreSQL using built-in SHA-256, checks purpose, timestamps, revocation, active account and current version, then looks for the requested code across effective assignments and enabled bundles. It returns only a boolean. No match means false. SHA-256 here is for high-entropy token lookup, never password hashing.
@@ -145,11 +205,11 @@ The transaction aborts if additional non-owner ACLs survive on new relations/rou
 
 ## Open decisions — approval required
 
-The [ADR register](decisions/README.md) remains unchanged. Physical storage choices below are **review candidates**, not acceptance of ADR 001–008 or F04–F13.
+The [ADR register](decisions/README.md) remains unchanged. Package A and the hashing design do not accept ADR 001–008 or F04–F13. Explicit approval is still required for the disabled-state mapping and transition authority, login and registration routes, production activation, workload settings, screening provider and persistence, access and refresh formats, lifetimes and rotation, MFA, password reset/recovery, production execution identities, grants and privileged functions, permission bundles and founding Super Admin provisioning.
 
 | Decision | Recommendation and consequence | Gate |
 | --- | --- | --- |
-| Account identity and credentials · ADR 002 | Confirm email normalization, account lifecycle, optional local PHC-style encoded hashes and Node Argon2id after measured cost review. A format CHECK does not validate hashing. Require isolated verifier, rate limits, MFA/recovery policy and generic failures. | Approve storage before applying 002; no login, registration or recovery before policy approval. |
+| Account identity and credentials · ADR 002 | Confirm email normalization, account lifecycle, screening and capacity with native B. Require rate limits, MFA/recovery policy and generic failures. | Approve persistence before applying 002; no login, registration or recovery before policy approval. |
 | Sessions · ADR 003 | Review opaque random access/refresh proofs, digest length, idle/absolute limits, credential invalidation and serialized one-use rotation. Strict reuse revocation helps containment but may log out racing clients. No lifetime defaults or issuer here. | Approve model before applying; approve TTLs, replay handling, shared limits and concurrency tests before issuing tokens. |
 | Permission bundles · F04 | Approve named permissions, who can delegate which subset, qualifying staff, case and regional scope. Separate administration, evidence and recovery. Reject indirect self-grants and serialize changes. | No bundles, membership API or privileged reads before review. |
 | Founder setup | Require supervised final setup with independent verified grantor, immutable completion evidence, one-time concurrency guard and recovery procedure. Current non-null non-self grantor cannot bootstrap a lone account. | Separate explicit bootstrap design and authorization; no nullable shortcut. |
