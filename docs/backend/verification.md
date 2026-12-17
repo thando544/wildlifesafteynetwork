@@ -1,4 +1,20 @@
-# Backend verification — 2026-12-14
+# Backend verification
+
+## Milestone 003.2 — 2026-12-17
+
+From `apps/backend`, `npm run typecheck` (including the import check) and `npm run build` passed. `npm test` discovered 44 tests: **43 passed, 0 failed, 1 skipped**. All 31 earlier tests passed. A separate compiled-server smoke test with no database configuration returned 200 from `/health/live`, 503 from `/api/v1/health` and exited with code 0 on SIGTERM.
+
+The [database unit suite](../../apps/backend/tests/database.test.mjs) exercises configuration, explicit pool limits, credential isolation, readiness success/failure/timeout, sanitized HTTP responses, scoped transactions, failure preservation and shutdown. The transaction tests model Postgres.js lease behavior with an injected driver; these tests do not establish actual PostgreSQL behavior. The runtime creates a single lazy pool, denies new work on shutdown and closes after HTTP drains. See the [database boundary and configuration names](architecture.md#postgresql-infrastructure).
+
+**Isolated PostgreSQL test skipped:** `WSN_TEST_DATABASE_URL` was not supplied. No PostgreSQL connection was made, no live database (including `wsn_dev`) was modified and no migrations, grants, provisioning or cleanup were executed. Real catalog checks, TLS, server timeouts and driver behavior remain unverified.
+
+Before running the [integration test](../../apps/backend/tests/database.integration.test.mjs), independently verify a separate PostgreSQL 17 test instance, a database whose name ends in `_test`, and a dedicated test credential for its non-owner, restricted `wsn_app` login. A name suffix cannot prove isolation. Never use ordinary application credentials, an owner login or a URL for `wsn_dev`. Inject `WSN_TEST_DATABASE_URL` into the test process only. The guard accepts a PostgreSQL URL with explicit host, user, password and database; only `sslmode` is permitted as a query option. The same TLS and D21 checks apply as in the runtime. Tests do not load `.env` or fall back to application connection settings.
+
+Run `node --import tsx --test tests/database.integration.test.mjs` or `npm test`. The test uses a single-connection pool, checks readiness and observes commit/rollback through a session-local application name and backend PID. No schema, table, record, extension, role change or migration is required. The session ends when the pool closes. A successful probe is not approval of a public or staff operation.
+
+## Historical backend verification — 2026-12-14
+
+These results refer to an earlier implementation, not the current database or runtime.
 
 | Check | Actual result |
 | --- | --- |

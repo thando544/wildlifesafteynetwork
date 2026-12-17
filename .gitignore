@@ -2,3 +2,7 @@
 .env
 .env.*
 *.env
+*.env.development
+!/apps/backend/.env.example
+/apps/backend/node_modules/
+/apps/backend/dist/

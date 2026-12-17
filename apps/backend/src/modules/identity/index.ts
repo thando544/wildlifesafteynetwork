@@ -56,7 +56,7 @@ export function bindPermissionCheck(repository: PermissionRepository, permission
     try {
       return await repository.hasPermission(proof, permission) === true;
     } catch {
-      // Fail closed without propagating database messages, proof or parameter values.
+    
       throw new PermissionCheckUnavailable();
     }
   };

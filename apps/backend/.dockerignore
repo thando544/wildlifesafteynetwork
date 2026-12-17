@@ -1,0 +1,11 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!scripts/
+!scripts/*.mjs
+!src/
+!src/**/
+!src/**/*.ts
+**/.env*
+**/*.env

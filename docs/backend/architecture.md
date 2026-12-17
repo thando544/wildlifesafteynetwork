@@ -1,5 +1,34 @@
 # WSN backend architecture
 
+## Current foundation — Milestone 003.2
+
+From `apps/backend` on Node 24, run `npm ci`, `npm run typecheck`, `npm test`, then `npm run dev` for local development or `npm run build` followed by `npm start` for compiled JavaScript. The build replaces `dist/`. Only `src/**/*.ts` is authoritative. The API-only Dockerfile and Compose service do not provision or connect to PostgreSQL. Compose binds to localhost and checks liveness, not readiness.
+
+`src/server.ts` validates `NODE_ENV` and `PORT`, owns the listener and drains HTTP before closing dependencies on SIGINT/SIGTERM. Development can load a local `.env`; existing process values take precedence. Development/test default to loopback port 3000. Production requires an explicit port and listens on all interfaces. `src/app.ts` constructs Express without opening sockets.
+
+- `GET /health/live` returns 200 for process liveness without touching PostgreSQL. `GET /api/v1` returns the service name and version. `GET /api/v1/health` only returns 200 on a successful, restricted-session database probe. No authentication, product routes or WebSockets are enabled.
+- Each request gets a server-generated `X-Request-ID`. JSON errors carry `error.code`, `error.message` and `error.request_id`. HTTP logs exclude URLs, headers, bodies, address data and exception details. JSON parsing is limited to 1 MiB. No proxy trust or cross-origin access is enabled.
+- `src/api/v1` owns HTTP translation. Feature services own use cases; repositories own persistence and never receive Express objects. Other modules use only `src/modules/<feature>/index.ts`. `npm run typecheck` checks literal imports for these boundaries and API version isolation. Add infrastructure, realtime and domain directories only as real adapters and use cases arrive.
+- `src/core/security/rate-limit.ts` accepts a shared atomic admission operation and fails closed on invalid decisions or store errors. No policy or backing store is mounted. Do not expose protected operations without reviewed limits, trusted actor resolution and independent database enforcement.
+
+### PostgreSQL infrastructure
+
+The installed **Postgres.js 4.3.0** (`postgres`) supports bound template parameters, a bounded lazy pool, separate queue/connect/query timeouts, query cancellation and callback transactions. The existing IAM adapter already used its tag syntax. A second driver is unnecessary.
+
+`src/infrastructure/database/` contains the composition boundary (`index.ts`), Zod settings (`config.ts`), the restricted-session probe (`health.ts`) and the scoped repository capability (`transaction.ts`). `src/server.ts` creates at most one runtime pool. Only the readiness callback reaches Express. The import check keeps the driver inside database infrastructure. Repositories accept `RepositorySql`, own their parameterized SQL and map results to typed values. The IAM helper adapter is **not mounted** or granted access.
+
+**Configuration names:** `WSN_DB_RUNTIME_APPROVED`, `WSN_DB_HOST`, `WSN_DB_PORT`, `WSN_DB_NAME`, `WSN_DB_USER`, `WSN_DB_PASSWORD`, `WSN_DB_POOL_MAX`, `WSN_DB_ACQUIRE_TIMEOUT_MS`, `WSN_DB_QUERY_TIMEOUT_MS`, `WSN_DB_IDLE_TIMEOUT_MS`, `WSN_DB_TLS`. Supply these through the process environment, separately from local HTTP `.env` settings. Never use previous credentials. No fallback database URL, user, host, database, port or password. TLS verifies the certificate and host by default; disabling TLS is only permitted on loopback in development/test.
+
+**D21:** Disabled by default. Before explicitly opting in, an operator must independently verify the target and restricted `wsn_app` login, confirm no privileged memberships, ownership or sensitive access, and provision a fresh credential. The opt-in is an operational gate, not proof of privileges. No app or migration login is created. Owner, superuser and other login names are not accepted. Actual privileges can only be checked **after** connection: a parameterized `SELECT 1` against PostgreSQL 17 catalogs requires the configured database, matching login/effective role, no database ownership or creation rights, elevated attributes or memberships, no creation in WSN schemas, no private schema usage and no direct WSN base-table or column privileges. No application tables, migrations or extensions are prerequisites. A failure denies readiness and repository work. These checks do not replace grant review or PostgreSQL enforcement. No staff or sensitive capability is wired; future approved execution identities need separate, explicitly injected capabilities. No ADR or product decision is approved here.
+
+**Readiness and lifecycle:** Missing, invalid or disabled configuration, driver failure, rejected session, timeout and shutdown produce a sanitized 503 while HTTP is available. Concurrent requests share an in-flight probe, never a cached success. The deadline is the smaller of three seconds and the combined acquisition and query limits; expiration requests cancellation. Driver queue/connect limits bound acquisition. Driver query cancellation and PostgreSQL statement and idle-transaction timeouts bound work. On shutdown, stop accepting HTTP and new database work, drain HTTP for up to ten seconds, then end the pool once with a three-second limit. The process deadline remains fifteen seconds.
+
+**Transactions:** `transaction(work)` uses `begin("read only", ...)` and checks the session on the leased connection before handing the callback a scoped tag. Await every statement. Success commits; failure rolls back and preserves the original callback failure even if rollback fails. Postgres.js releases the lease in `finally`. Nested transactions, escaped tags and new queries after shutdown are rejected. There is no raw client, write surface or automatic migration runner in the API. See [verification](verification.md) for test prerequisites. No live database was modified for this milestone.
+
+## Historical implementation notes
+
+The sections below and the [2026-12-14 verification report](verification.md) describe an earlier revision. Its database, authentication, WebSocket, deployment and verification instructions **do not describe the current runtime**. Do not run those historical database commands for this milestone.
+
 ## Audit and preservation
 
 The initial backend was an Express 5 ES-module scaffold with a `pg` pool, a database health route and an empty auth router. Startup was broken by `router/index.js` in `src/app.js`; another router was placed after terminal middleware. Configuration validated PORT but did not export it. Users imported nonexistent relative config files and an uninstalled Zod. Auth referenced undefined repository, bcrypt and token functions. Users, sightings and notifications had no working endpoints. No automated tests existed.

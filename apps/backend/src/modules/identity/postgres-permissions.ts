@@ -1,7 +1,7 @@
-import type postgres from "postgres";
+import type { RepositorySql } from "../../infrastructure/database/index.js";
 import type { PermissionRepository } from "./index.js";
 
-export function postgresPermissions(sql: postgres.Sql): PermissionRepository {
+export function postgresPermissions(sql: RepositorySql): PermissionRepository {
   return {
     async hasPermission(proof, permission) {
       const rows = await sql<{ permitted: boolean }[]>`
